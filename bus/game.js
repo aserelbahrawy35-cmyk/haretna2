@@ -12,12 +12,31 @@ const pick = (a) => a[(Math.random() * a.length) | 0];
 // ---------------------------------------------------------------- renderer
 const canvas = $('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
+const QUALITY = {
+  low: { pr: 0.55, fog: [26, 95], riders: 1 },
+  med: { pr: 0.68, fog: [42, 150], riders: 2 },
+  high: { pr: 0.9, fog: [60, 200], riders: 3 }
+};
+let QNAME = 'med';
+try { const q = localStorage.getItem('busQ'); if (q && QUALITY[q]) QNAME = q; } catch (e) {}
+function applyQuality(n) {
+  const q = QUALITY[n] || QUALITY.med;
+  QNAME = QUALITY[n] ? n : 'med';
+  renderer.setPixelRatio(clamp(window.devicePixelRatio || 1, 1, 2) * q.pr);
+  if (scene.fog) { scene.fog.near = q.fog[0]; scene.fog.far = q.fog[1]; }
+  try { localStorage.setItem('busQ', QNAME); } catch (e) {}
+  document.querySelectorAll('#qual button').forEach(b => b.classList.toggle('on', b.dataset.q === QNAME));
+}
 renderer.setPixelRatio(clamp(window.devicePixelRatio || 1, 1, 2) * 0.68);
+document.querySelectorAll('#qual button').forEach(b => {
+  b.addEventListener('click', () => applyQuality(b.dataset.q));
+});
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setClearColor(0x9fb4c4, 1);
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xa9bccb, 42, 150);
+applyQuality(QNAME);
 const camera = new THREE.PerspectiveCamera(68, 1, 0.04, 240);
 
 const sun = new THREE.DirectionalLight(0xfff1d8, 2.35);
@@ -560,6 +579,11 @@ function makeBlock() {
 
 // ---------------------------------------------------------------- people
 const PEOPLE = ['m01', 'm07', 'm09', 'f14', 'm15'];
+const CLIP_FILES = {
+  m: { walk: 'a_m_walk.glb', idle: 'a_m_idle.glb', sit: 'a_m_sitdown.glb', stand: 'a_m_standup.glb' },
+  f: { walk: 'a_f_walk.glb', idle: 'a_f_idle.glb', sit: 'a_f_sitdown.glb', stand: 'a_f_standup.glb' }
+};
+const ANIM = { m: {}, f: {} };
 const gltfLoader = new GLTFLoader();
 const humanSrc = {};
 const BONES = ['Bip01 Pelvis', 'Bip01 Spine', 'Bip01 Spine1', 'Bip01 Spine2', 'Bip01 Neck', 'Bip01 Head',
@@ -573,7 +597,8 @@ function findBone(root, name) {
 }
 
 class Human {
-  constructor(src) {
+  constructor(src, clips) {
+    this.clips = clips || null;
     this.obj = skClone(src.scene);
     this.obj.traverse(o => {
       if (o.isMesh || o.isSkinnedMesh) {
@@ -603,6 +628,29 @@ class Human {
     }
     this.walk = 0; this.sit = 0; this.phase = 0; this.pay = 0;
     this.tmp = new Q();
+    this.mixer = new THREE.AnimationMixer(this.obj);
+    this.actions = {};
+    this.act = null;
+    const set = this.clips || {};
+    for (const k in set) {
+      if (!set[k]) continue;
+      const a = this.mixer.clipAction(set[k]);
+      a.enabled = true;
+      this.actions[k] = a;
+    }
+  }
+  setAction(name, once) {
+    if (this.act === name || !this.actions[name]) return;
+    const a = this.actions[name];
+    const prev = this.actions[this.act];
+    a.reset();
+    a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
+    a.clampWhenFinished = !!once;
+    a.setEffectiveTimeScale(1);
+    a.setEffectiveWeight(1);
+    a.play();
+    if (prev && prev !== a) prev.crossFadeTo(a, 0.22, false);
+    this.act = name;
   }
   set(name, axis, angle, out) {
     const bn = this.bones[name];
@@ -610,6 +658,21 @@ class Human {
     const ax = axis.clone().applyQuaternion(this.pw[name]).normalize();
     const d = new Q().setFromAxisAngle(ax, angle);
     out[name] = out[name] ? out[name].multiply(d) : this.rest[name].clone().multiply(d);
+  }
+  applyCrouch(cr) {
+    if (cr < 0.01) return;
+    const d = (name, ang) => {
+      const bn = this.bones[name]; if (!bn) return;
+      const ax = AX.clone().applyQuaternion(this.pw[name]).normalize();
+      bn.quaternion.multiply(new Q().setFromAxisAngle(ax, ang));
+    };
+    d('Bip01 Spine', 0.34 * cr);
+    d('Bip01 Spine1', 0.10 * cr);
+    d('Bip01 Neck', -0.34 * cr);
+    d('Bip01 L Thigh', 0.62 * cr);
+    d('Bip01 R Thigh', 0.62 * cr);
+    d('Bip01 L Calf', -1.05 * cr);
+    d('Bip01 R Calf', -1.05 * cr);
   }
   pose(sit, walk, phase, pay, crouch) {
     const q = {};
@@ -664,7 +727,7 @@ const PAY_SPOT = new V3(0.50, 0, -0.26);
 
 class Rider {
   constructor(model, fromOutside) {
-    this.h = new Human(humanSrc[model]);
+    this.h = new Human(humanSrc[model], ANIM[model.charAt(0) === 'f' ? 'f' : 'm']);
     this.h.obj.position.set(0, 0, 0);
     this.human = this.h;
     this.group = new THREE.Group();
@@ -681,6 +744,7 @@ class Rider {
     const hand = this.h.bones['Bip01 R Hand'];
     if (hand) { hand.add(this.note); this.note.position.set(0.06, 0, 0); this.note.rotation.set(Math.PI / 2, 0, 0); }
     this.fare = 10;
+    this.standT = 0;
     this.dodger = false;
     this.dodgerFired = false;
   }
@@ -735,12 +799,25 @@ class Rider {
       this.payW = lerp(this.payW, 0, dt * 6);
       this.sitW = lerp(this.sitW, 1, dt * 5);
     }
-    this.h.pose(this.sitW, this.walkW, this.phase, this.payW, this.crouchW);
+    let want = this.state === 'sit' ? 'sit' : (this.state === 'pay' ? 'idle' : 'walk');
+    if (this.standT > 0) { this.standT -= dt; want = 'stand'; }
+    if (this.h.actions && this.h.actions[want]) {
+      this.h.setAction(want, want === 'sit' || want === 'stand');
+      this.h.mixer.update(dt);
+      this.h.applyCrouch(0);
+    } else {
+      this.h.pose(this.sitW, this.walkW, this.phase, this.payW, this.crouchW);
+    }
     if (this.state === 'sit') {
       const s = SEATS[this.seat];
       this.group.position.x = lerp(this.group.position.x, s.x, dt * 6);
       this.group.position.z = lerp(this.group.position.z, s.z - 0.02, dt * 6);
-      this.h.obj.position.y = -0.42 * this.sitW;
+      if (this.h.actions.sit) {
+        this.h.obj.position.y = lerp(this.h.obj.position.y, 0, dt * 6);
+        this.h.obj.position.z = lerp(this.h.obj.position.z, 0.44 * this.sitW, dt * 6);
+      } else {
+        this.h.obj.position.y = -0.42 * this.sitW;
+      }
     }
   }
   takeSeat() {
@@ -750,6 +827,10 @@ class Rider {
   }
   leave() {
     const doorZ = (CAB.doorZ0 + CAB.doorZ1) / 2;
+    if (this.state === 'sit' && this.h.actions && this.h.actions.stand) {
+      this.standT = 0.95;
+      this.h.setAction('stand', true);
+    }
     this.state = 'leave';
     this.walkTo([
       { x: 0.42, z: doorZ }, { x: 0.62, z: doorZ }, { x: 1.4, z: doorZ + 0.2 }, { x: 3.0, z: doorZ + 0.6 }, { x: 4.6, z: doorZ + 1.0 }
@@ -874,7 +955,8 @@ function collect(r) {
 function callOut() {
   G.called = true;
   say('الرمل… الرمل… يا رمل!', 'التباع');
-  spawnRiders(Math.random() < 0.5 ? 1 : 2);
+  const maxR = QUALITY[QNAME].riders;
+  spawnRiders(clamp(Math.random() < 0.5 ? 1 : 2, 1, maxR));
   setBtns('مستني الركاب…', () => {
     const p = people.find(x => x.state === 'pay');
     if (p) collect(p);
@@ -1118,6 +1200,14 @@ function tick(now) {
     const inf = renderer.info.render;
     ui.foot.textContent = 'مثلثات ' + inf.triangles.toLocaleString('en') + ' · دراو ' + inf.calls + ' · ' + fpsShown + ' ف/ث';
     window.__stats = { tris: inf.triangles, calls: inf.calls, fps: fpsShown };
+    window.__pelvis = () => people.map(r => {
+      const b = r.h.bones['Bip01 Pelvis']; const v = new THREE.Vector3(); b.getWorldPosition(v);
+      const hd = r.h.bones['Bip01 Head']; const w = new THREE.Vector3(); hd.getWorldPosition(w);
+      const s = SEATS[r.seat] || { x: 0, z: 0 };
+      return { st: r.state, pel: [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)], head: [+w.x.toFixed(2), +w.y.toFixed(2), +w.z.toFixed(2)], seat: [s.x, s.z], grp: [+r.group.position.x.toFixed(2), +r.group.position.z.toFixed(2)], rot: +r.group.rotation.y.toFixed(2) };
+    });
+    window.__setCam = (x, y, z, yaw, pitch) => { CAB.cam.set(x, y, z); G.camYaw = yaw; G.look = yaw; G.camPitch = pitch; G.lastDrag = 1e9; window.__fixedCam = true; };
+    window.__riders = () => people.map(r => ({ s: r.state, a: r.h.act, x: +r.group.position.x.toFixed(2), z: +r.group.position.z.toFixed(2), y: +r.h.obj.position.y.toFixed(2), m: r.h.obj.children.length }));
   }
   requestAnimationFrame(tick);
 }
@@ -1136,6 +1226,17 @@ async function boot() {
   buildCabin(); bump(15);
   for (let i = 0; i < BLOCKS; i++) { const b = makeBlock(); street.add(b); blocks.push(b); }
   bump(20);
+  const clipJobs = [];
+  for (const g of ['m', 'f']) for (const k in CLIP_FILES[g]) {
+    clipJobs.push(new Promise(res => {
+      gltfLoader.load('assets/people/' + CLIP_FILES[g][k], gl => {
+        const cl = gl.animations && gl.animations[0];
+        if (cl) { cl.tracks = cl.tracks.filter(t => t.name.indexOf('MotionExtractionHelper') < 0); ANIM[g][k] = cl; }
+        res();
+      }, undefined, () => res());
+    }));
+  }
+  await Promise.all(clipJobs);
   await Promise.all(PEOPLE.map(n => new Promise(res => {
     gltfLoader.load('assets/people/' + n + '.glb', g => { humanSrc[n] = g; bump(8); res(); }, undefined, () => { bump(8); res(); });
   })));

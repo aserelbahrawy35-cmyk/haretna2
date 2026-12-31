@@ -41,6 +41,11 @@ button:disabled{opacity:.42;filter:saturate(.4)}
 #end{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(8,10,13,.86);z-index:8;text-align:center;padding:24px}
 #end h2{margin:0;font-size:clamp(20px,6vw,34px)}
 #end p{margin:0;opacity:.8;font-size:clamp(13px,3.6vw,17px)}
+#cr{position:absolute;bottom:10px;left:0;right:0;text-align:center;font-size:10px;opacity:.45}
+#qual{display:flex;gap:6px;align-items:center;justify-content:center;align-self:center;margin-top:6px;font-size:12px;opacity:.9}
+#qual span{opacity:.5;margin-left:2px}
+#qual button{font:inherit;font-size:12px;font-weight:400;padding:5px 12px;min-width:0;flex:0 0 auto;border-radius:8px;border:1px solid #2a333c;background:#151a20;color:#cfd8e0}
+#qual button.on{background:#2b6cb0;border-color:#2b6cb0;color:#fff}
 </style>
 </head>
 <body>
@@ -58,8 +63,9 @@ button:disabled{opacity:.42;filter:saturate(.4)}
   </div>
   <div id="foot"></div>
 </div>
-<div id="load"><div class="t">الميكروباص</div><div id="bar"><i></i></div><div style="font-size:12px;opacity:.5">بيتحمّل…</div></div>
-<div id="end"><h2>خلص المشوار</h2><p id="endTxt"></p><button id="again" style="min-width:auto">من الأول</button></div>
+<div id="load"><div class="t">الميكروباص</div><div id="bar"><i></i></div><div style="font-size:12px;opacity:.5">بيتحمّل…</div><div style="position:absolute;bottom:10px;left:0;right:0;text-align:center;font-size:10px;opacity:.35">الركاب: Microsoft Rocketbox (MIT) · تكستشرات: ambientCG (CC0)</div>
+<div id="qual"><span>الجودة</span><button data-q="low">خفيف</button><button data-q="med" class="on">متوسط</button><button data-q="high">عالي</button></div></div>
+<div id="end"><h2>خلص المشوار</h2><p id="endTxt"></p><button id="again" style="min-width:auto">من الأول</button><div id="cr">الركاب: Microsoft Rocketbox (MIT) · تكستشرات: ambientCG (CC0)</div></div>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
 <script type="module" src="./game.js"></script>
 </body>
