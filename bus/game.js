@@ -9,6 +9,32 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[(Math.random() * a.length) | 0];
 
+const VOICE = { callout: '01_callout', fare: '02_fare', thanks: '03_thanks', getoff: '04_getoff', checkpoint: '05_checkpoint', respect: '06_respect', money: '07_money', change: '08_change' };
+const Voice = {
+  cache: {}, cur: null, last: 0, lastK: '', ready: false,
+  preload() {
+    if (this.ready) return;
+    this.ready = true;
+    for (const k in VOICE) {
+      const a = new Audio();
+      a.preload = 'auto';
+      a.src = 'assets/voice/' + VOICE[k] + '.mp3';
+      this.cache[k] = a;
+    }
+  },
+  play(k) {
+    const a = this.cache[k];
+    if (!a) return;
+    const now = performance.now();
+    if (k === this.lastK && now - this.last < 900) return;
+    this.lastK = k; this.last = now;
+    try { if (this.cur && this.cur !== a && !this.cur.paused) { this.cur.pause(); this.cur.currentTime = 0; } } catch (e) {}
+    try { a.currentTime = 0; const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+    this.cur = a;
+    Audio1.duck(isFinite(a.duration) && a.duration > 0 ? a.duration + 0.2 : 2.2);
+  }
+};
+
 // ---------------------------------------------------------------- renderer
 const canvas = $('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
@@ -772,6 +798,7 @@ class Rider {
                 } else this.dead = true;
               } else {
                 this.state = 'pay'; this.note.visible = true; this.group.rotation.y = -Math.PI * 0.45;
+                Voice.play('fare');
               }
             }
             else if (this.state === 'leave') { this.dead = true; }
@@ -827,6 +854,7 @@ class Rider {
   }
   leave() {
     const doorZ = (CAB.doorZ0 + CAB.doorZ1) / 2;
+    Voice.play('getoff');
     if (this.state === 'sit' && this.h.actions && this.h.actions.stand) {
       this.standT = 0.95;
       this.h.setAction('stand', true);
@@ -847,7 +875,7 @@ function freeSeat() {
 
 // ---------------------------------------------------------------- audio (synthesised, no assets)
 const Audio1 = {
-  ctx: null, hornOsc: null, engOsc: null, engGain: null, on: false,
+  ctx: null, hornOsc: null, engOsc: null, engGain: null, on: false, duckF: 1,
   start() {
     if (this.on) return;
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -863,7 +891,15 @@ const Audio1 = {
     if (!this.on) return;
     const t = this.ctx.currentTime;
     this.engOsc.frequency.setTargetAtTime(42 + v * 8.5, t, 0.15);
-    this.engGain.gain.setTargetAtTime(0.012 + v * 0.012, t, 0.2);
+    this.engGain.gain.setTargetAtTime((0.012 + v * 0.012) * this.duckF, t, 0.2);
+  },
+  duck(sec) {
+    if (!this.on) return;
+    const t = this.ctx.currentTime;
+    this.duckF = 0.28;
+    this.engGain.gain.setTargetAtTime(0.012 * 0.28, t, 0.06);
+    clearTimeout(this._dt);
+    this._dt = setTimeout(() => { this.duckF = 1; if (this.on) this.engGain.gain.setTargetAtTime(0.02, this.ctx.currentTime, 0.18); }, (sec || 2) * 1000);
   },
   horn() {
     if (!this.on) return;
@@ -934,6 +970,7 @@ function spawnRiders(n) {
 
 function collect(r) {
   if (!r || r.state !== 'pay') return;
+  Voice.play('thanks');
   r.note.visible = false;
   G.money += r.fare;
   G.boarding--;
@@ -955,6 +992,7 @@ function collect(r) {
 function callOut() {
   G.called = true;
   say('الرمل… الرمل… يا رمل!', 'التباع');
+  Voice.play('callout');
   const maxR = QUALITY[QNAME].riders;
   spawnRiders(clamp(Math.random() < 0.5 ? 1 : 2, 1, maxR));
   setBtns('مستني الركاب…', () => {
@@ -1010,6 +1048,7 @@ function fireEvent(ev, forced) {
     G.event = { kind: 'checkpoint' };
     G.v = Math.min(G.v, 6);
     say('كمين قدام… عسكري بيشاور لك.', '');
+    Voice.play('checkpoint');
     setBtns('اقف له', () => {
       G.forceStop = true;
       G.money = Math.max(0, G.money - 5);
@@ -1017,6 +1056,7 @@ function fireEvent(ev, forced) {
       updateHud();
       setTimeout(() => { G.event = null; G.forceStop = false; if (G.mode === 'drive') setBtns('كلاكس', () => Audio1.horn(), 'كمّل', depart, false, false); }, 2200);
     }, 'كمّل وانت محترم', () => {
+      Voice.play('respect');
       if (Math.random() < 0.4) {
         G.money = Math.max(0, G.money - 15);
         say('لحقك… غرامة ١٥ جنيه.', '');
@@ -1029,6 +1069,7 @@ function fireEvent(ev, forced) {
   } else if (ev.kind === 'dodger' && r) {
     G.event = { kind: 'dodger', rider: r };
     say('الراكب ده قعد من غير ما يدفع.', '');
+    Voice.play('money');
     setBtns('روح له وخد الأجرة', () => {
       G.money += 10;
       say('دفع وهو مكسوف.', '');
@@ -1040,6 +1081,7 @@ function fireEvent(ev, forced) {
   } else {
     G.event = { kind: 'exit', rider: r };
     say('نزّلني عند الفكة دي يا أسطى، أنا قربت.', 'راكبة');
+    Voice.play('change');
     setBtns('نزّلها هنا', () => {
       G.forceStop = true;
       G.event.leaving = true;
@@ -1220,6 +1262,7 @@ const bump = (p) => { prog += p; bar.style.width = Math.min(100, prog) + '%'; };
 async function boot() {
   makeAtlas();
   makeNote();
+  Voice.preload();
   await loadTex(); bump(30);
   makeMats();
   MATS.sign = new THREE.MeshBasicMaterial({ map: atlasTex, vertexColors: true });
