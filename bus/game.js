@@ -126,6 +126,40 @@ function basic(name, tex, opts = {}) {
   MATS[name] = m;
   return m;
 }
+let posterTex = null;
+function makePosters() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  const x = c.getContext('2d');
+  const tiles = [
+    ['#0d3b2e', '#e8c766', 'الله'],
+    ['#7a1d1d', '#ffffff', 'بسم الله'],
+    ['#12335c', '#f2d98b', 'محمد'],
+    ['#123c3f', '#ffffff', 'لا إله إلا الله']
+  ];
+  for (let i = 0; i < 4; i++) {
+    const tx = (i % 2) * 256, ty = ((i / 2) | 0) * 256;
+    x.fillStyle = tiles[i][0]; x.fillRect(tx, ty, 256, 256);
+    x.strokeStyle = tiles[i][1]; x.lineWidth = 8; x.strokeRect(tx + 14, ty + 14, 228, 228);
+    x.fillStyle = tiles[i][1];
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = 'bold 44px sans-serif';
+    x.fillText(tiles[i][2], tx + 128, ty + 128, 200);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 2;
+  posterTex = t;
+  return t;
+}
+function posterGeo(w, h, tile) {
+  const g = new THREE.PlaneGeometry(w, h);
+  const uv = g.attributes.uv;
+  const u0 = (tile % 2) * 0.5, v0 = 0.5 - ((tile / 2) | 0) * 0.5;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * 0.5, v0 + uv.getY(i) * 0.5);
+  return g;
+}
+
 function makeMats() {
   basic('asphalt', TEX.asphalt);
   basic('paving', TEX.paving);
@@ -148,6 +182,10 @@ function makeMats() {
   MATS.glass = new THREE.MeshBasicMaterial({ color: 0x9fb3c0, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
   MATS.sign = new THREE.MeshBasicMaterial({ map: null, vertexColors: true, transparent: false });
   MATS.dark = new THREE.MeshBasicMaterial({ color: 0x14181c, vertexColors: true });
+  MATS.fabricR = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x9c3232, vertexColors: true });
+  MATS.fabricB = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x2f4f7c, vertexColors: true });
+  MATS.bulb = new THREE.MeshBasicMaterial({ color: 0xffe2a8 });
+  MATS.poster = new THREE.MeshBasicMaterial({ map: posterTex, vertexColors: true, side: THREE.DoubleSide });
   MATS.lamp = new THREE.MeshBasicMaterial({ color: 0xfff0cf });
 }
 
@@ -247,10 +285,56 @@ const CAB = {
   floorY: 0.40, roofY: 2.26, halfW: 0.82,
   front: -1.50, rear: 3.50, cabZ: 0.36,
   doorZ0: 0.15, doorZ1: 1.30,
-  cam: new V3(-0.44, 1.62, -0.40)
+  cam: new V3(-0.38, 1.60, -0.05)
 };
 
 let CABIN_MODEL = null;
+const CAB_CLIP = [];
+function mergeCabin(root) {
+  const parts = [];
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(van.matrixWorld).invert();
+  root.traverse(m => {
+    if (!m.isMesh || !m.visible) return;
+    const rel = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld);
+    parts.push({ g: m.geometry, rel, col: (m.material && m.material.color) ? m.material.color.clone() : new THREE.Color(0x2a2a2e) });
+  });
+  let vc = 0, ic = 0;
+  for (const p of parts) { vc += p.g.attributes.position.count; ic += p.g.index ? p.g.index.count : p.g.attributes.position.count; }
+  const pos = new Float32Array(vc * 3), nor = new Float32Array(vc * 3), col = new Float32Array(vc * 3);
+  const idx = vc > 65535 ? new Uint32Array(ic) : new Uint16Array(ic);
+  let vo = 0, io = 0;
+  const v = new V3(), nm = new THREE.Matrix3();
+  for (const p of parts) {
+    const P = p.g.attributes.position, N = p.g.attributes.normal;
+    nm.getNormalMatrix(p.rel);
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(p.rel);
+      pos[(vo + i) * 3] = v.x; pos[(vo + i) * 3 + 1] = v.y; pos[(vo + i) * 3 + 2] = v.z;
+      if (N) v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); else v.set(0, 1, 0);
+      nor[(vo + i) * 3] = v.x; nor[(vo + i) * 3 + 1] = v.y; nor[(vo + i) * 3 + 2] = v.z;
+      col[(vo + i) * 3] = p.col.r; col[(vo + i) * 3 + 1] = p.col.g; col[(vo + i) * 3 + 2] = p.col.b;
+    }
+    if (p.g.index) { const gi = p.g.index.array; for (let i = 0; i < gi.length; i++) idx[io + i] = gi[i] + vo; io += gi.length; }
+    else { for (let i = 0; i < P.count; i++) idx[io + i] = i + vo; io += P.count; }
+    vo += P.count;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.92, metalness: 0.0,
+    side: THREE.DoubleSide, envMapIntensity: 0.15,
+    clippingPlanes: CAB_CLIP.slice(), clipShadows: true
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.name = 'cabinMerged';
+  return mesh;
+}
+
 function cullTris(obj, test) {
   const g = obj.geometry, pos = g.attributes.position, idx = g.index;
   const n = idx ? idx.count : pos.count;
@@ -280,13 +364,14 @@ function loadCabinModel() {
     renderer.localClippingEnabled = true;
     const clip = new THREE.Plane(new V3(0, 0, -1), CAB.cabZ + 0.04);
     const clipF = new THREE.Plane(new V3(0, 0, 1), 1.34);
+    CAB_CLIP[0] = clip; CAB_CLIP[1] = clipF;
     const junk = [];
     o.traverse(m => { if (m.isLight) junk.push(m); });
     junk.forEach(l => l.parent && l.parent.remove(l));
     o.traverse(m => {
       if (!m.isMesh) return;
       m.frustumCulled = false;
-      if (/Door_Slide_skin|Door_RL_skin|Door_RR_skin|3DGeom-141/.test(m.name || '')) { m.visible = false; return; }
+      if (/Door_Slide_skin|Door_RL_skin|Door_RR_skin|3DGeom-141|3DGeom-66/.test(m.name || '')) { m.visible = false; return; }
       const src = m.material; if (!src) return;
       const n = src.name || '';
       let hex = 0x17181b;
@@ -310,6 +395,11 @@ function loadCabinModel() {
     if (glassMesh) glassMesh.visible = false;       // model windscreen: opaque; we use our own glass
     const shell = o.getObjectByName('Mesh_0001');
     if (shell) window.__culled = cullTris(shell, (x, y, z) => z < -0.45 && y > 1.08 && y < 1.78 && Math.abs(x) < 0.86);
+    o.updateMatrixWorld(true);
+    const merged = mergeCabin(o);
+    van.remove(o);
+    van.add(merged);
+    window.__cabin = merged;
   }, undefined, e => { window.__cabinErr = String(e); });
 }
 
@@ -406,13 +496,36 @@ function buildCabin() {
   }
 
   // (no seat beside the driver: the boarding passenger stands there to pay)
-  // benches
-  for (const z of [1.78, 2.66]) {
-    b.add('seat', box(1.12, 0.14, 0.50, 0.55), M(-0.24, 0.75, z));                       // cushion, top 0.82
+  // benches: patterned fabric covers
+  let bi = 0;
+  for (const z of [2.02, 2.88]) {
+    const fab = bi++ === 0 ? 'fabricR' : 'fabricB';
+    b.add(fab, box(1.12, 0.14, 0.50, 0.55), M(-0.24, 0.75, z));                          // cushion, top 0.82
     b.add('metal', box(1.04, 0.16, 0.44, 0.6), M(-0.24, 0.62, z));
-    b.add('seat', box(1.12, 0.40, 0.12, 0.55), M(-0.24, 1.02, z + 0.29, 0, 0.10, 0));    // back, 0.82..1.22
-    b.add('seat', box(0.12, 0.10, 0.50, 0.55), M(0.28, 0.79, z));
+    b.add(fab, box(1.12, 0.40, 0.12, 0.55), M(-0.24, 1.02, z + 0.29, 0, 0.10, 0));       // back, 0.82..1.22
+    b.add(fab, box(0.12, 0.10, 0.50, 0.55), M(0.28, 0.79, z));
+    b.add(fab, box(1.12, 0.06, 0.06, 0.4), M(-0.24, 1.24, z + 0.30));                    // piping on top
   }
+  // colour bands along the walls + door edges (red over blue, like a real microbus)
+  for (const sgn of [-1, 1]) {
+    const x = sgn * (C.halfW - 0.028);
+    b.add('fabricR', box(0.02, 0.07, C.rear - C.cabZ, 0.5), M(x, C.floorY + 0.71, (C.rear + C.cabZ) / 2));
+    b.add('fabricB', box(0.02, 0.05, C.rear - C.cabZ, 0.5), M(x, C.floorY + 0.63, (C.rear + C.cabZ) / 2));
+  }
+  b.add('fabricR', box(0.03, 0.07, C.doorZ1 - C.doorZ0, 0.5), M(0.845, C.floorY + 1.40, (C.doorZ0 + C.doorZ1) / 2));
+  b.add('fabricB', box(0.03, 0.05, C.doorZ1 - C.doorZ0, 0.5), M(0.845, C.floorY + 1.33, (C.doorZ0 + C.doorZ1) / 2));
+  // posters: ceiling + partition behind the driver
+  for (let i = 0; i < 3; i++) {
+    const g = posterGeo(0.34, 0.34, i);
+    g.rotateX(Math.PI / 2);
+    b.add('poster', g, M(-0.35 + i * 0.36, C.roofY - 0.012, 1.05 + (i % 2) * 0.3, 0, 0, 0));
+  }
+  // posters on the walls (nothing hanging in the driver's line of sight)
+  b.add('poster', posterGeo(0.26, 0.26, 2), M(C.halfW - 0.05, 1.55, 0.75, Math.PI / 2, 0, 0));
+  b.add('poster', posterGeo(0.26, 0.26, 0), M(-C.halfW + 0.05, 1.58, 1.35, -Math.PI / 2, 0, 0));
+  // warm bulb in a small shade
+  b.add('bulb', new THREE.SphereGeometry(0.05, 8, 6), M(0, C.roofY - 0.10, 1.55));
+  b.add('metal', new THREE.CylinderGeometry(0.075, 0.055, 0.05, 8), M(0, C.roofY - 0.055, 1.55));
 
   // handrails
   for (const sgn of [-1, 1]) {
@@ -495,7 +608,49 @@ function buildCabin() {
   cluster.position.set(-0.44, 1.15, -1.203);
   van.add(cluster);
 
+  addCabinExtras();
   hang = null;
+}
+
+let FAN = null, TASSEL = null;
+function addCabinExtras() {
+  const warm = new THREE.PointLight(0xffbf6a, 1.6, 3.6, 2);
+  warm.position.set(0, CAB.roofY - 0.14, 1.45);
+  van.add(warm);
+  const warm2 = new THREE.PointLight(0xffcf8a, 0.7, 2.4, 2);
+  warm2.position.set(0, CAB.roofY - 0.12, -0.55);
+  van.add(warm2);
+  // ceiling fan (one merged mesh)
+  const parts = [];
+  const hub = new THREE.CylinderGeometry(0.05, 0.05, 0.055, 8);
+  parts.push({ g: hub, m: new THREE.Matrix4(), c: new THREE.Color(0x2a2c30) });
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2.094;
+    const bl = new THREE.BoxGeometry(0.30, 0.008, 0.075);
+    const m = new THREE.Matrix4().compose(new V3(Math.cos(a) * 0.17, 0, Math.sin(a) * 0.17), new Q().setFromEuler(new THREE.Euler(0, -a, 0)), new V3(1, 1, 1));
+    parts.push({ g: bl, m, c: new THREE.Color(0x3a3d42) });
+  }
+  FAN = new THREE.Mesh(mergeColored(parts), new THREE.MeshBasicMaterial({ vertexColors: true }));
+  FAN.position.set(0, CAB.roofY - 0.08, 0.35);
+  van.add(FAN);
+  // tassel hanging from the mirror stem
+  const tparts = [];
+  const cord = new THREE.CylinderGeometry(0.003, 0.003, 0.115, 4);
+  tparts.push({ g: cord, m: new THREE.Matrix4().makeTranslation(0, -0.058, 0), c: new THREE.Color(0x1a1c20) });
+  const bead = new THREE.SphereGeometry(0.014, 6, 5);
+  tparts.push({ g: bead, m: new THREE.Matrix4().makeTranslation(0, -0.120, 0), c: new THREE.Color(0xd8b24a) });
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    const st = new THREE.CylinderGeometry(0.0028, 0.0018, 0.085, 3);
+    const m = new THREE.Matrix4().compose(
+      new V3(Math.cos(a) * 0.009, -0.170, Math.sin(a) * 0.009),
+      new Q().setFromEuler(new THREE.Euler(Math.sin(a) * 0.12, 0, -Math.cos(a) * 0.12)),
+      new V3(1, 1, 1));
+    tparts.push({ g: st, m, c: new THREE.Color(i % 2 ? 0xa83030 : 0xc9a24a) });
+  }
+  TASSEL = new THREE.Mesh(mergeColored(tparts), new THREE.MeshBasicMaterial({ vertexColors: true }));
+  TASSEL.position.set(0.17, CAB.roofY - 0.02, -1.02);
+  van.add(TASSEL);
 }
 
 // ---------------------------------------------------------------- sign atlas (canvas, real Arabic shaping)
@@ -560,6 +715,119 @@ scene.add(street);
 const BLOCK = 40, BLOCKS = 3;
 const blocks = [];
 let streetDist = 0;
+
+// ---------------------------------------------------------------- vehicles (procedural, flat-shaded)
+function vehParts(kind) {
+  const P = [];
+  const add = (mat, col, g, dx, dy, dz, ry = 0, rx = 0, rz = 0) => {
+    const m = new THREE.Matrix4().compose(new V3(dx, dy, dz), new Q().setFromEuler(new THREE.Euler(rx, ry, rz)), new V3(1, 1, 1));
+    P.push({ mat, col, g, m });
+  };
+  const wheel = (x, y, z, r, w) => { const g = new THREE.CylinderGeometry(r, r, w, 10); g.rotateZ(Math.PI / 2); add('dark', 0x14161a, g, x, y, z); };
+  if (kind === 'tuk') {
+    add('body', 0x2f6f8f, box(0.92, 0.52, 1.55, 0.5), 0, 0.56, 0.05);
+    add('awning', 0xd8d2c4, box(1.02, 0.05, 1.62, 0.5), 0, 1.40, 0.05);
+    add('metal', 0x9aa0a6, box(0.94, 0.44, 0.05, 0.5), 0, 1.12, 0.80);
+    add('metal', 0x9aa0a6, box(0.05, 0.44, 1.45, 0.5), -0.47, 1.12, 0.05);
+    add('metal', 0x9aa0a6, box(0.05, 0.44, 1.45, 0.5), 0.47, 1.12, 0.05);
+    add('body', 0x2f6f8f, box(0.86, 0.58, 0.34, 0.5), 0, 0.94, -0.66);
+    add('glass', 0x9fb3c0, new THREE.PlaneGeometry(0.70, 0.42), 0, 1.14, -0.83);
+    add('seat', 0x8a4b3a, box(0.72, 0.12, 0.42, 0.5), 0, 0.64, 0.48);
+    add('dark', 0x14161a, box(0.10, 0.34, 0.10, 0.5), 0, 0.86, -0.80);
+    wheel(0, 0.20, -0.74, 0.20, 0.10);
+    wheel(-0.45, 0.22, 0.55, 0.22, 0.12);
+    wheel(0.45, 0.22, 0.55, 0.22, 0.12);
+  } else if (kind === 'car') {
+    add('body', 0x8f2f2f, box(1.72, 0.46, 3.90, 0.5), 0, 0.62, 0);
+    add('body', 0x8f2f2f, box(1.60, 0.10, 1.90, 0.5), 0, 1.24, 0.10);
+    add('glass', 0x9fb3c0, box(1.56, 0.44, 1.86, 0.5), 0, 1.02, 0.10);
+    add('metal', 0xa8adb3, box(1.74, 0.10, 3.92, 0.5), 0, 0.40, 0);
+    wheel(-0.80, 0.32, -1.28, 0.32, 0.18); wheel(0.80, 0.32, -1.28, 0.32, 0.18);
+    wheel(-0.80, 0.32, 1.28, 0.32, 0.18); wheel(0.80, 0.32, 1.28, 0.32, 0.18);
+  } else {
+    add('body', 0xd9d3c6, box(1.92, 1.20, 4.55, 0.5), 0, 1.02, 0);
+    add('shops', 0xffffff, box(1.95, 0.20, 4.55, 0.5), 0, 1.28, 0);
+    add('glass', 0x9fb3c0, box(1.94, 0.52, 3.60, 0.5), 0, 1.72, 0.05);
+    add('body', 0xd9d3c6, box(1.92, 0.16, 4.55, 0.5), 0, 2.02, 0);
+    add('dark', 0x14161a, box(1.80, 0.30, 4.40, 0.5), 0, 0.44, 0);
+    wheel(-0.86, 0.34, -1.45, 0.34, 0.20); wheel(0.86, 0.34, -1.45, 0.34, 0.20);
+    wheel(-0.86, 0.34, 1.45, 0.34, 0.20); wheel(0.86, 0.34, 1.45, 0.34, 0.20);
+  }
+  return P;
+}
+function mergeColored(parts) {
+  let vc = 0, ic = 0;
+  for (const p of parts) { vc += p.g.attributes.position.count; ic += p.g.index ? p.g.index.count : p.g.attributes.position.count; }
+  const pos = new Float32Array(vc * 3), nor = new Float32Array(vc * 3), col = new Float32Array(vc * 3);
+  const idx = vc > 65535 ? new Uint32Array(ic) : new Uint16Array(ic);
+  let vo = 0, io = 0;
+  const v = new V3(), nm = new THREE.Matrix3();
+  for (const p of parts) {
+    const P = p.g.attributes.position, N = p.g.attributes.normal;
+    nm.getNormalMatrix(p.m);
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(p.m);
+      pos[(vo + i) * 3] = v.x; pos[(vo + i) * 3 + 1] = v.y; pos[(vo + i) * 3 + 2] = v.z;
+      if (N) v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); else v.set(0, 1, 0);
+      nor[(vo + i) * 3] = v.x; nor[(vo + i) * 3 + 1] = v.y; nor[(vo + i) * 3 + 2] = v.z;
+      col[(vo + i) * 3] = p.c.r; col[(vo + i) * 3 + 1] = p.c.g; col[(vo + i) * 3 + 2] = p.c.b;
+    }
+    if (p.g.index) { const gi = p.g.index.array; for (let i = 0; i < gi.length; i++) idx[io + i] = gi[i] + vo; io += gi.length; }
+    else { for (let i = 0; i < P.count; i++) idx[io + i] = i + vo; io += P.count; }
+    vo += P.count;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  return geo;
+}
+function shadeColored(geo) {
+  const p = geo.attributes.position, n = geo.attributes.normal, c = geo.attributes.color;
+  const k1 = new V3(0.65, 0.55, -0.52).normalize(), k2 = new V3(-0.55, 0.35, -0.76).normalize();
+  const nv = new V3();
+  for (let i = 0; i < p.count; i++) {
+    nv.set(n.getX(i), n.getY(i), n.getZ(i)).normalize();
+    let l = 0.66 + Math.max(0, nv.dot(k1)) * 0.34 + Math.max(0, nv.dot(k2)) * 0.18;
+    l = clamp(l, 0.5, 1.18);
+    c.setXYZ(i, c.getX(i) * l, c.getY(i) * l, c.getZ(i) * l);
+  }
+  return geo;
+}
+const TRAFFIC = [];
+function buildTraffic(kind, x, z, speed, dir) {
+  const parts = vehParts(kind);
+  const base = new THREE.Matrix4().makeRotationY(dir > 0 ? Math.PI : 0).setPosition(x, 0, 0);
+  const g = mergeColored(parts.map(p => ({ g: p.g, m: new THREE.Matrix4().multiplyMatrices(base, p.m), c: new THREE.Color(p.col) })));
+  shadeColored(g);
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true }));
+  mesh.frustumCulled = false;
+  const grp = new THREE.Group();
+  grp.add(mesh);
+  scene.add(grp);
+  const t = { grp, speed, dir, z };
+  TRAFFIC.push(t);
+  return t;
+}
+let VEH_MAT = null;
+function placeVehicles(idx) {
+  const list = idx === 1
+    ? [['tuk', -2.55, -14, 0.03], ['car', 2.55, 13, -0.02]]
+    : (idx === 0 ? [['car', -2.6, -8, 0.02], ['tuk', 2.6, 7, -0.03]] : [['bus', -2.6, 14, 0.0]]);
+  const parts = [];
+  for (const [k, px, pz, ry] of list) {
+    const base = new THREE.Matrix4().makeRotationY(ry).setPosition(px, 0, pz);
+    for (const p of vehParts(k)) parts.push({ g: p.g, m: new THREE.Matrix4().multiplyMatrices(base, p.m), c: new THREE.Color(p.col) });
+  }
+  if (!parts.length) return null;
+  if (!VEH_MAT) VEH_MAT = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const g = mergeColored(parts);
+  shadeColored(g);
+  const mesh = new THREE.Mesh(g, VEH_MAT);
+  mesh.frustumCulled = false;
+  return mesh;
+}
 
 function makeBlock(idx) {
   const g = new THREE.Group();
@@ -690,35 +958,25 @@ function makeBlock(idx) {
       const kz = -BLOCK / 2 + 6 + Math.random() * (BLOCK - 14);
       const kx = sgn * 4.55;
       const P0 = PAVE;
-      // body
-      b.add('metal', box(1.15, 2.05, 1.7, 0.9), M(kx, P0 + 1.02, kz));
-      // window / goods display facing the street
-      const wg = new THREE.PlaneGeometry(1.5, 0.95);
-      const wuv = wg.attributes.uv;
-      for (let k = 0; k < wuv.count; k++) wuv.setXY(k, (1 + wuv.getX(k)) / 3, (2 + wuv.getY(k)) / 3);
-      b.add('shops', wg, M(kx - sgn * 0.60, P0 + 1.45, kz, -Math.PI / 2 * sgn));
-      // counter
-      b.add('wood', box(0.42, 0.07, 1.6, 0.5), M(kx - sgn * 0.78, P0 + 0.95, kz));
-      b.add('metal', box(0.10, 0.95, 1.6, 0.5), M(kx - sgn * 0.99, P0 + 0.48, kz));
-      // small goods on the counter
-      for (let k = 0; k < 3; k++)
-        b.add(k === 1 ? 'carton' : 'wood', box(0.16, 0.18, 0.24, 0.3), M(kx - sgn * 0.74, P0 + 1.08, kz - 0.5 + k * 0.5, rnd(-0.3, 0.3)));
-      // awning
-      const ag2 = new THREE.PlaneGeometry(1.15, 1.9);
-      const auv2 = ag2.attributes.uv;
-      for (let k = 0; k < auv2.count; k++) auv2.setXY(k, auv2.getX(k) * 2.0, auv2.getY(k) * 3.4);
-      ag2.rotateX(-Math.PI / 2);
-      ag2.rotateZ(sgn * 0.26);
-      b.add('awning', ag2, M(kx - sgn * 0.62, P0 + 2.28, kz));
-      // sign on top
-      b.add('sign', signQuad(1.6, 0.5, (Math.random() * SHOPS.length) | 0), M(kx - sgn * 0.60, P0 + 2.55, kz, -Math.PI / 2 * sgn));
-      // crate of bottles beside it
+      // open wooden stand (no solid box: it read as a blank grey cube)
+      for (const dx of [-0.55, 0.55]) for (const dz of [-0.78, 0.78])
+        b.add('wood', box(0.09, 2.15, 0.09, 0.5), M(kx + dx, P0 + 1.07, kz + dz));
+      b.add('wood', box(1.28, 0.09, 1.74, 0.5), M(kx, P0 + 0.99, kz));                 // counter top
+      b.add('wood', box(1.28, 0.08, 1.74, 0.5), M(kx, P0 + 2.10, kz));                 // top shelf
+      b.add('panel', box(1.24, 0.92, 0.06, 0.6), M(kx, P0 + 0.50, kz + sgn * 0.82));   // back panel
+      b.add('metal', box(1.24, 0.04, 0.06, 0.5), M(kx, P0 + 0.44, kz - sgn * 0.80));   // rail
+      for (let k = 0; k < 4; k++) {
+        b.add(k % 2 ? 'carton' : 'wood', box(0.18, 0.20, 0.26, 0.3), M(kx - 0.45 + k * 0.30, P0 + 1.13, kz + rnd(-0.45, 0.45), rnd(-0.3, 0.3)));
+        b.add('carton', box(0.16, 0.22, 0.22, 0.3), M(kx - 0.45 + k * 0.30, P0 + 2.26, kz + rnd(-0.45, 0.45), rnd(-0.3, 0.3)));
+      }
+      b.add('sign', signQuad(1.25, 0.40, (Math.random() * SHOPS.length) | 0), M(kx - sgn * 0.62, P0 + 1.80, kz, -Math.PI / 2 * sgn));
+            // crate of bottles beside it
       b.add('wood', box(0.42, 0.28, 0.34, 0.4), M(kx - sgn * 0.2, P0 + 0.14, kz + 1.15, 0.2));
     }
   }
 
   // kerbside clutter
-  if (PROP_LIST.length) {
+  if (false && PROP_LIST.length) {
     for (const sgn of [-1, 1]) {
       for (let i = 0; i < 5; i++) {
         const z = -BLOCK / 2 + 3.5 + i * 7.6 + rnd(-1.4, 1.4);
@@ -743,7 +1001,8 @@ function makeBlock(idx) {
         b.add('carton', box(0.46, 0.36, 0.40, 0.5), M(x, PAVE + 0.18, z, rnd(-0.4, 0.4)));
         if (Math.random() < 0.6) b.add('carton', box(0.40, 0.30, 0.36, 0.5), M(x + 0.06, PAVE + 0.51, z + 0.04, rnd(-0.5, 0.5)));
       } else if (kind === 2) {    // barrel
-        b.add('metal', new THREE.CylinderGeometry(0.29, 0.29, 0.86, 10), M(x, PAVE + 0.43, z));
+        b.add('wood', new THREE.CylinderGeometry(0.29, 0.29, 0.86, 10), M(x, PAVE + 0.43, z));
+        b.add('metal', box(0.60, 0.05, 0.60, 0.5), M(x, PAVE + 0.84, z));
       } else if (kind === 3) {    // cafe chair + tiny table
         b.add('wood', box(0.42, 0.05, 0.42, 0.5), M(x, PAVE + 0.45, z));
         b.add('wood', box(0.42, 0.44, 0.05, 0.5), M(x, PAVE + 0.68, z + 0.19));
@@ -762,7 +1021,7 @@ function makeBlock(idx) {
       const z = -BLOCK / 2 + 6 + i * 13 + rnd(-1, 1);
       b.add('metal', new THREE.CylinderGeometry(0.06, 0.075, 6.2, 6), M(sgn * 3.5, 3.1, z));
       b.add('metal', box(0.06, 0.06, 1.1), M(sgn * 3.5, 6.1, z - 0.5 * sgn));
-      b.add('lamp', box(0.34, 0.09, 0.18), M(sgn * 3.5, 6.02, z - 1.0 * sgn));
+      b.add('metal', box(0.34, 0.09, 0.18), M(sgn * 3.5, 6.02, z - 1.0 * sgn));
     }
   }
   const key1 = new V3(0.65, 0.55, -0.52).normalize();
@@ -772,6 +1031,8 @@ function makeBlock(idx) {
     else if (name === 'lamp') return;
     else bakeInto(geo, key1, 0.34, key2, 0.18, 0.66, { floorL: 0.5 });
   });
+  const veh = placeVehicles(idx);
+  if (veh) g.add(veh);
   return g;
 }
 
@@ -1021,10 +1282,10 @@ function makeNote() {
 }
 
 const SEATS = [
-  { x: -0.55, z: 1.78, y: 0.82 },
-  { x: -0.18, z: 1.78, y: 0.82 },
-  { x: -0.55, z: 2.66, y: 0.82 },
-  { x: -0.18, z: 2.66, y: 0.82 }
+  { x: -0.58, z: 2.02, y: 0.82 },
+  { x: -0.18, z: 2.02, y: 0.82 },
+  { x: -0.58, z: 2.88, y: 0.82 },
+  { x: -0.18, z: 2.88, y: 0.82 }
 ];
 const seatUsed = SEATS.map(() => false);
 const people = [];
@@ -1122,7 +1383,7 @@ class Rider {
       this.group.position.x = lerp(this.group.position.x, s.x, dt * 6);
       this.group.position.z = lerp(this.group.position.z, s.z - 0.02, dt * 6);
       if (this.h.actions.sit) {
-        this.h.obj.position.y = lerp(this.h.obj.position.y, -0.12, dt * 6);
+        this.h.obj.position.y = lerp(this.h.obj.position.y, -0.20, dt * 6);
         this.h.obj.position.z = lerp(this.h.obj.position.z, 0.44 * this.sitW, dt * 6);
       } else {
         this.h.obj.position.y = -0.42 * this.sitW;
@@ -1266,6 +1527,36 @@ function spawnRiders(n) {
     ]);
     people.push(r);
     G.boarding++;
+  }
+}
+
+const PEDS = [];
+function spawnPeds(n) {
+  for (let i = 0; i < n; i++) {
+    const model = pickModel();
+    const src = humanSrc[model];
+    if (!src) continue;
+    const h = new Human(src, ANIM[model.charAt(0) === 'f' ? 'f' : 'm']);
+    const sgn = Math.random() < 0.5 ? -1 : 1;
+    const x = sgn * (4.25 + Math.random() * 0.85);
+    const z = -24 + Math.random() * 46;
+    h.obj.position.set(x, 0.152, z);
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    h.obj.rotation.y = dir > 0 ? 0 : Math.PI;
+    scene.add(h.obj);
+    if (h.actions.walk) { h.actions.walk.play(); h.act = 'walk'; }
+    PEDS.push({ h, x, z, dir, speed: 0.75 + Math.random() * 0.55 });
+  }
+}
+function updatePeds(dt) {
+  const scroll = (G.mode === 'drive' ? G.v : 0) * dt;
+  for (const p of PEDS) {
+    p.z += scroll + p.dir * p.speed * dt;
+    if (p.z > 24) { p.z = -26; p.dir = 1; }
+    if (p.z < -26) { p.z = 24; p.dir = -1; }
+    p.h.obj.position.set(p.x, 0.152, p.z);
+    p.h.obj.rotation.y = p.dir > 0 ? 0 : Math.PI;
+    if (p.h.mixer) p.h.mixer.update(dt);
   }
 }
 
@@ -1516,10 +1807,20 @@ function tick(now) {
 
   // street scroll
   const d = G.dist;
+  const backView = Math.abs(G.look) > 1.2;
   for (let i = 0; i < blocks.length; i++) {
     const z = ((i * BLOCK + d) % (BLOCK * BLOCKS)) - 80;
     blocks[i].position.z = z;
+    blocks[i].visible = backView || z < 8;
   }
+  for (const t of TRAFFIC) {
+    t.z += t.speed * dt;
+    if (t.z > 26) t.z = -52 - Math.random() * 20;
+    t.grp.children[0].position.z = t.z;
+  }
+  updatePeds(dt);
+  if (FAN) FAN.rotation.y += dt * 7.5;
+  if (TASSEL) { TASSEL.rotation.z = Math.sin(G.t * 1.9) * 0.14; TASSEL.rotation.x = Math.sin(G.t * 1.3 + 1) * 0.07; }
 
   // a fare-dodger just sat down
   if (!G.event && G.mode === 'drive') {
@@ -1586,6 +1887,7 @@ let prog = 0;
 const bump = (p) => { prog += p; bar.style.width = Math.min(100, prog) + '%'; };
 async function boot() {
   makeAtlas();
+  makePosters();
   makeNote();
   Voice.preload();
   await loadSky();
@@ -1615,6 +1917,7 @@ async function boot() {
   buildMap();
   planEvents();
   seedRiders(2);
+  spawnPeds(0);
   updateHud();
   setBtns('نادي على الوقفة', callOut, 'كمّل', depart, false, false);
   say('خط ' + LINES[0].name + ' — نادي على الناس.', '');
