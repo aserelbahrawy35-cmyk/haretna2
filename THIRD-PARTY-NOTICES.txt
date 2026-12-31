@@ -1,0 +1,19 @@
+THIRD-PARTY NOTICES
+==================
+
+1. Toyota Hiace Microbus Port Said Al-5000 Line (the microbus)
+   Author: Abdelrahman Elbaqsawi
+   Source: https://sketchfab.com/3d-models/toyota-hiace-microbus-port-said-al-5000-line-547864db1e774daa9aee874cadc37ae6
+   Author page: https://sketchfab.com/abdelrahmanbesso82
+   Licence: CC BY 4.0 - http://creativecommons.org/licenses/by/4.0/
+   Changes made: decimated from 1,000,278 triangles to 60,000; shading normals
+   made consistent; an opaque tinted glass shell added inside the cabin.
+
+   This work is based on "Toyota Hiace Microbus Port Said Al-5000 Line"
+   (https://sketchfab.com/3d-models/toyota-hiace-microbus-port-said-al-5000-line-547864db1e774daa9aee874cadc37ae6)
+   by Abdelrahman Elbaqsawi (https://sketchfab.com/abdelrahmanbesso82)
+   licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
+
+2. Kenney Car Kit (sedans, vans, trucks, hatchbacks)
+   Author: Kenney - https://kenney.nl
+   Licence: CC0 1.0 - https://creativecommons.org/publicdomain/zero/1.0/
