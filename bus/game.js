@@ -803,7 +803,7 @@ class Rider {
             }
             else if (this.state === 'leave') { this.dead = true; }
           }
-        } else {
+        } else if (this.standT <= 0) {
           const step = Math.min(d, this.speed * dt);
           p.x += dx / d * step; p.z += dz / d * step;
           this.group.rotation.y = Math.atan2(dx, dz);
@@ -856,7 +856,7 @@ class Rider {
     const doorZ = (CAB.doorZ0 + CAB.doorZ1) / 2;
     Voice.play('getoff');
     if (this.state === 'sit' && this.h.actions && this.h.actions.stand) {
-      this.standT = 0.95;
+      this.standT = 1.9;
       this.h.setAction('stand', true);
     }
     this.state = 'leave';
