@@ -356,17 +356,7 @@ function buildCabin() {
   cluster.position.set(-0.44, 1.15, -1.203);
   van.add(cluster);
 
-  // hanging chain + tassel from the mirror
-  hang = new THREE.Group();
-  hang.position.set(-0.02, 1.855, -1.40);
-  const chainMat = new THREE.MeshBasicMaterial({ color: 0xc9a227 });
-  for (let i = 0; i < 5; i++) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.032, 0.012), chainMat);
-    m.position.y = -0.02 - i * 0.032; hang.add(m);
-  }
-  const tas = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.09, 6), new THREE.MeshBasicMaterial({ color: 0x9b1c1c }));
-  tas.position.y = -0.20; tas.rotation.x = Math.PI; hang.add(tas);
-  van.add(hang);
+  hang = null;
 }
 
 // ---------------------------------------------------------------- sign atlas (canvas, real Arabic shaping)
@@ -786,7 +776,7 @@ function spawnRiders(n) {
     r.place(4.3 + i * 0.6, doorZ, Math.PI);
     r.walkTo([
       { x: 2.6, z: doorZ }, { x: 1.45, z: doorZ + 0.1 }, { x: 1.00, z: doorZ },
-      { x: 0.62, z: doorZ - 0.1 }, { x: 0.58, z: 0.30 }, { x: PAY_SPOT.x, z: PAY_SPOT.z }
+      { x: 0.62, z: doorZ - 0.1 }, { x: 0.58, z: 0.30 }, { x: PAY_SPOT.x, z: PAY_SPOT.z + i * 0.44 }
     ]);
     people.push(r);
     G.boarding++;
@@ -977,8 +967,6 @@ function tick(now) {
   if (paying && G.t - G.lastDrag > 1.2) G.look = lerp(G.look, -1.30, dt * 2.2);
   else if (!paying && G.t - G.lastDrag > 2.5) G.look = lerp(G.look, G.camYaw, dt * 1.2);
   camera.rotation.set(G.camPitch + Math.sin(G.t * 7.7) * 0.004 * sway, G.look, Math.sin(G.t * 5.3) * 0.004 * sway, 'YXZ');
-
-  if (hang) hang.rotation.z = Math.sin(G.t * 2.1) * 0.10 + Math.sin(G.t * 5.7) * 0.03 * sway;
 
   renderer.render(scene, camera);
 
