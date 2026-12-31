@@ -341,6 +341,7 @@ function buildDriverBody() {
       if (!ua || !fa || !hd) continue;
       // target on the rim, rotated with the wheel
       const target = D.grip[i].clone().applyQuaternion(q);
+      if (!isFinite(target.x)) continue;
       target.z += 0.012;
       WHEEL.localToWorld(target);
       const S = ua.getWorldPosition(new THREE.Vector3());
@@ -624,6 +625,7 @@ function handGeo(side) {
   return mergeGeos(gs.filter(Boolean));
 }
 
+let CAMSCREEN = null;
 // ---------------------------------------------------------------- driver: wheel, hands, dash screen
 let WHEEL = null;
 function buildDriver() {
@@ -670,6 +672,7 @@ function buildDriver() {
   bez.position.set(-0.02, 1.235, -1.19);
   bez.rotation.set(-0.16, 0.10, 0);
   van.add(bez);
+  CAMSCREEN = scr;
 }
 
 function buildCabin() {
@@ -2270,12 +2273,44 @@ $('#again').onclick = () => location.reload();
 let CAMMODE = 0;
 const RIDE_CAM = new V3(0.10, 1.88, 3.00);
 let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsShown = 0, statT = 0;
+let STEER = 0;
+function placeCam(dt) {
+  const sway = Math.min(1, G.v / 9.6);
+  if (CAMMODE === 1) {
+    camera.position.set(RIDE_CAM.x, RIDE_CAM.y + Math.sin(G.t * 8.1) * 0.006 * sway, RIDE_CAM.z);
+    if (G.t - G.lastDrag > 2.5) G.look = lerp(G.look, G.camYaw, dt * 1.6);
+    camera.rotation.set(-0.10 + G.camPitch * 0.6, G.look, 0, 'YXZ');
+  } else {
+    camera.position.set(
+      CAB.cam.x + Math.sin(G.t * 11.3) * 0.0035 * sway,
+      CAB.cam.y + Math.sin(G.t * 8.1) * 0.006 * sway,
+      CAB.cam.z
+    );
+    const paying = people.some(r => r.state === 'pay');
+    if (paying && G.t - G.lastDrag > 1.2) G.look = lerp(G.look, -1.30, dt * 2.2);
+    else if (!paying && G.t - G.lastDrag > 2.5) G.look = lerp(G.look, G.camYaw, dt * 1.2);
+    camera.rotation.set(G.camPitch + Math.sin(G.t * 7.7) * 0.004 * sway, G.look, Math.sin(G.t * 5.3) * 0.004 * sway, 'YXZ');
+  }
+}
+function ensureDriver() {
+  if (!DRIVER) return;
+  DRIVER.obj.visible = true;
+  DRIVER.heads.forEach(o => { o.visible = CAMMODE === 1; });
+  DRIVER.solve(STEER);
+  if (CAMSCREEN) CAMSCREEN.visible = true;
+  if (WHEEL) WHEEL.visible = true;
+}
 function setCamMode(m) {
   CAMMODE = m ? 1 : 0;
   G.camYaw = 0; G.look = 0; G.camPitch = CAMMODE ? -0.10 : -0.20; G.lastDrag = -9;
-  if (DRIVER && DRIVER.heads) DRIVER.heads.forEach(o => { o.visible = CAMMODE === 1; });
+  ensureDriver();
   const b = document.getElementById('camBtn');
   if (b) b.textContent = CAMMODE ? 'كاميرا: الركاب' : 'كاميرا: السواق';
+  // snap the camera to the exact frame for the new mode and draw it at once,
+  // so no stale or half-moved frame is ever shown after a switch
+  G.lastDrag = 1e9;
+  placeCam(1 / 60);
+  if (renderer && scene && camera) renderer.render(scene, camera);
 }
 document.addEventListener('click', (e) => {
   const t = e.target;
@@ -2352,29 +2387,13 @@ function tick(now) {
   }
   // driver hands: the wheel turns as the van works the road
   if (WHEEL) {
-    const steer = Math.sin(G.dist * 0.42) * 0.20 + Math.sin(G.t * 0.83) * 0.055;
-    WHEEL.rotation.z = steer;
-    if (DRIVER) DRIVER.solve(steer);
+    STEER = Math.sin(G.dist * 0.42) * 0.20 + Math.sin(G.t * 0.83) * 0.055;
+    WHEEL.rotation.z = STEER;
+    if (DRIVER) DRIVER.solve(STEER);
   }
   // camera
-  const sway = Math.min(1, G.v / 9.6);
-  const paying = people.some(r => r.state === 'pay');
-  if (CAMMODE === 1) {
-    // rider camera: back of the van, high, looking forward at the driver
-    camera.position.set(RIDE_CAM.x, RIDE_CAM.y + Math.sin(G.t * 8.1) * 0.006 * sway, RIDE_CAM.z);
-    if (G.t - G.lastDrag > 2.5) G.look = lerp(G.look, G.camYaw, dt * 1.6);
-    camera.rotation.set(-0.10 + G.camPitch * 0.6, G.look, 0, 'YXZ');
-  } else {
-    camera.position.set(
-      CAB.cam.x + Math.sin(G.t * 11.3) * 0.0035 * sway,
-      CAB.cam.y + Math.sin(G.t * 8.1) * 0.006 * sway,
-      CAB.cam.z
-    );
-    // the driver turns their head to whoever is paying
-    if (paying && G.t - G.lastDrag > 1.2) G.look = lerp(G.look, -1.30, dt * 2.2);
-    else if (!paying && G.t - G.lastDrag > 2.5) G.look = lerp(G.look, G.camYaw, dt * 1.2);
-    camera.rotation.set(G.camPitch + Math.sin(G.t * 7.7) * 0.004 * sway, G.look, Math.sin(G.t * 5.3) * 0.004 * sway, 'YXZ');
-  }
+  if (DRIVER && !DRIVER.obj.visible) ensureDriver();
+  placeCam(dt);
 
   renderer.render(scene, camera);
 
