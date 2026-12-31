@@ -17,7 +17,7 @@ window.addEventListener('unhandledrejection',function(e){window.__errs.push('rej
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800;900&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="./assets/index-DAa_lWKU.js"></script>
+  <script type="module" crossorigin src="./assets/index-DUmh-VfR.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-BiDDoG_W.css">
 </head>
 <body>
@@ -137,7 +137,7 @@ window.addEventListener('unhandledrejection',function(e){window.__errs.push('rej
   #cutscene video{object-fit:contain}
 }
 #cutsceneSkip{position:absolute;inset-inline-end:12px;bottom:14px;font-family:Cairo,system-ui,sans-serif;font-size:13px;padding:8px 14px;border-radius:12px;border:1px solid rgba(233,229,217,.3);background:rgba(18,16,14,.72);color:#e9e5d7;z-index:81}
-#install{position:fixed;inset-inline-start:8px;bottom:8px;z-index:60;background:rgba(18,16,14,.82);border:1px solid rgba(233,229,217,.18);border-radius:999px;padding:5px 8px;display:flex;gap:6px;align-items:center;color:#cfc9ba;font-family:Cairo,system-ui,sans-serif;font-size:11px;max-width:280px;opacity:.86}
+#install{position:fixed;inset-inline-start:8px;top:64px;bottom:auto;z-index:60;background:rgba(18,16,14,.82);border:1px solid rgba(233,229,217,.18);border-radius:999px;padding:5px 8px;display:flex;gap:6px;align-items:center;color:#cfc9ba;font-family:Cairo,system-ui,sans-serif;font-size:11px;max-width:280px;opacity:.86}
 #install .instTxt{display:none}
 #install.hidden{display:none}
 #install .instRow{display:flex;gap:8px;flex:0 0 auto}
@@ -164,7 +164,7 @@ window.addEventListener('unhandledrejection',function(e){window.__errs.push('rej
   // the real prompt when the browser offers one
   window.addEventListener('beforeinstallprompt', function(e){
     e.preventDefault(); deferred = e;
-    show();
+    if (!off && !standalone) setTimeout(show, 60000);
   });
   window.addEventListener('appinstalled', function(){ hide(); try { localStorage.setItem('hartna_install_off','1'); } catch(err){} });
   // no prompt available (Chrome sometimes withholds it): say exactly what to tap
@@ -191,7 +191,7 @@ window.addEventListener('unhandledrejection',function(e){window.__errs.push('rej
   // ?clean=1 hides the install bar and the intro chrome so a screenshot shows the street
   try { if (/[?&](clean|nobanner)=1/.test(location.search)) localStorage.setItem('hartna_install_off','1'); } catch(err){}
   var off = false; try { off = !!localStorage.getItem('hartna_install_off'); } catch(err){}
-  if (!off && !standalone) setTimeout(show, 2500);
+  if (!off && !standalone) setTimeout(show, 60000);
 })();
 </script>
 </body>
