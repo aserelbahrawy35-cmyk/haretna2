@@ -575,16 +575,16 @@ class Human {
     const s = sit, w = walk, cr = crouch || 0;
     const sw = Math.sin(phase), cw = Math.cos(phase);
     this.set('Bip01 Pelvis', AX, 0.05 * cr + 0.02 * s, q);
-    this.set('Bip01 Spine', AX, 0.34 * cr + 0.12 * s - 0.03 * w, q);
+    this.set('Bip01 Spine', AX, 0.46 * cr + 0.12 * s - 0.03 * w, q);
     this.set('Bip01 Spine1', AX, 0.10 * cr + 0.05 * s, q);
-    this.set('Bip01 Neck', AX, -0.34 * cr - 0.10 * s, q);
+    this.set('Bip01 Neck', AX, -0.46 * cr - 0.10 * s, q);
     this.set('Bip01 Head', AX, -0.10 * cr, q);
     this.set('Bip01 Head', AY, 0.30 * pay, q);
     const th = 0.46 * w * sw, th2 = -0.46 * w * sw;
-    this.set('Bip01 L Thigh', AX, lerp(th + 0.50 * cr, 1.46, s), q);
-    this.set('Bip01 R Thigh', AX, lerp(th2 + 0.50 * cr, 1.46, s), q);
-    this.set('Bip01 L Calf', AX, lerp(-0.85 * cr - Math.max(0, -sw) * 0.70 * w - 0.04, -1.50, s), q);
-    this.set('Bip01 R Calf', AX, lerp(-0.85 * cr - Math.max(0, sw) * 0.70 * w - 0.04, -1.50, s), q);
+    this.set('Bip01 L Thigh', AX, lerp(th + 0.80 * cr, 1.46, s), q);
+    this.set('Bip01 R Thigh', AX, lerp(th2 + 0.80 * cr, 1.46, s), q);
+    this.set('Bip01 L Calf', AX, lerp(-1.25 * cr - Math.max(0, -sw) * 0.70 * w - 0.04, -1.50, s), q);
+    this.set('Bip01 R Calf', AX, lerp(-1.25 * cr - Math.max(0, sw) * 0.70 * w - 0.04, -1.50, s), q);
     this.set('Bip01 L Foot', AX, lerp(0.32 * cr + 0.10 * w * cw, 0.10, s), q);
     this.set('Bip01 R Foot', AX, lerp(0.32 * cr - 0.10 * w * cw, 0.10, s), q);
     // arms down at the sides
@@ -595,7 +595,7 @@ class Human {
     this.set('Bip01 L Forearm', AY, 0.22 + 0.10 * s, q);
     this.set('Bip01 R Forearm', AY, -0.22 - 0.10 * s - 0.35 * pay, q);
     for (const n in q) this.bones[n].quaternion.copy(q[n]);
-    this.obj.position.y = -0.40 * s - 0.30 * cr;
+    this.obj.position.y = -0.40 * s - 0.44 * cr;
   }
 }
 
