@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#12100e" />
+<link rel="icon" href="data:," />
+<link rel="manifest" href="./manifest.webmanifest" />
+<link rel="apple-touch-icon" href="./icons/icon-192.png" />
+<meta name="apple-mobile-web-app-title" content="حارتنا" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<title>حارتنا</title>
+<script>if(location.search.indexOf('dbg=prims')>=0)window.__PRIMS=[];</script>
+<script>window.__errs=[];window.addEventListener('error',function(e){window.__errs.push(String(e.message)+' @ '+(e.filename||'')+':'+(e.lineno||''));});
+window.addEventListener('unhandledrejection',function(e){window.__errs.push('rej:'+String((e.reason&&e.reason.stack)||e.reason));});</script>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800;900&display=swap" rel="stylesheet" />
+  <script type="module" crossorigin src="./assets/index-DUpJTFFY.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BiDDoG_W.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="scene"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="topbar">
+      <div id="clock" class="pill"><span id="clockText">٥:٠٠ م</span></div>
+      <div id="money" class="pill"><span class="coin"></span><span id="moneyText">٤٠</span><span class="unit">جنيه</span></div>
+      <div id="hp" class="pill"><span id="hpText">١٠٠</span><span class="unit">صحة</span></div>
+      <div id="fps" class="pill small">--</div>
+    </div>
+
+    <div id="questCard" class="hidden">
+      <div class="qtitle" id="questTitle"></div>
+      <div class="qstep" id="questStep"></div>
+      <div class="qdist"><span id="questDist"></span><span id="questArrow" class="arrow">▲</span></div>
+    </div>
+
+    <div id="toast" class="hidden"></div>
+
+    <div id="stick" class="hidden">
+      <div id="stickBase"><div id="stickKnob"></div></div>
+    </div>
+
+    <div id="actions">
+      <button id="btnSprint" class="rbtn ghost" aria-label="جري"><span>جري</span></button>
+      <button id="btnAct" class="rbtn hidden" aria-label="تفاعل"><span id="actLabel">اتكلم</span></button>
+    </div>
+
+    <div id="hint" class="hidden"></div>
+  </div>
+
+  <div id="dialogue" class="hidden">
+    <div class="dlgBox">
+      <div class="dlgName" id="dlgName"></div>
+      <div class="dlgText" id="dlgText"></div>
+      <div class="dlgChoices" id="dlgChoices"></div>
+    </div>
+  </div>
+
+  <div id="menu" class="hidden">
+    <div class="menuBox">
+      <h2>إعدادات</h2>
+      <div class="sect">الصوت</div>
+      <div class="row"><span>الصوت خالص</span><button id="muteBtn" class="tog">شغال</button></div>
+      <div class="row"><span>صوت الكلام</span><button id="voiceTest" class="tog">جرّب الصوت</button></div>
+      <label class="sl"><span>الصوت العام</span><input id="vMaster" type="range" min="0" max="100" step="1" value="85"><b id="vMasterN">85</b></label>
+      <label class="sl"><span>أجواء الحارة</span><input id="vAmbience" type="range" min="0" max="100" step="1" value="70"><b id="vAmbienceN">70</b></label>
+      <label class="sl"><span>المؤثرات</span><input id="vWorld" type="range" min="0" max="100" step="1" value="80"><b id="vWorldN">80</b></label>
+      <label class="sl"><span>الخطوات</span><input id="vChars" type="range" min="0" max="100" step="1" value="85"><b id="vCharsN">85</b></label>
+      <label class="sl"><span>المزيكا</span><input id="vMusic" type="range" min="0" max="100" step="1" value="50"><b id="vMusicN">50</b></label>
+      <div class="sect">الشكل</div>
+      <div class="row"><span>الجودة</span><button id="qualityBtn" class="tog">عالية</button></div>
+      <div class="row"><span>الظل</span><button id="shadowBtn" class="tog">مقفول</button></div>
+      <div class="row"><span>عدّاد الفريم</span><button id="fpsBtn" class="tog">مقفول</button></div>
+      <div class="row"><span>التطبيق</span><button id="menuInstall" class="primary">ثبّت اللعبة</button></div>
+      <div class="sect">شنطتك</div>
+      <div id="bagHealth" class="bagList">صحتك: ١٠٠</div>
+      <div id="bagList" class="bagList">فاضية</div>
+      <button id="closeMenu" class="primary">قفل</button>
+      <button id="resetBtn" class="danger">ابدأ من الأول</button>
+    </div>
+  </div>
+
+  <div id="loading">
+    <div class="loadWrap">
+      <div class="loadTitle">حارتنا</div>
+      <div class="loadSub">حارة بحري — إسكندرية</div>
+      <div class="bar"><div class="fill" id="loadFill"></div></div>
+      <div class="loadMsg" id="loadMsg">بنجهّز الحارة…</div>
+    </div>
+  </div>
+
+  <div id="start" class="hidden">
+    <div class="startWrap">
+      <div class="startTitle">حارتنا</div>
+      <div class="startSub">حارة بحري — إسكندرية</div>
+      <p class="startText">
+        انت راجل من الحارة. امشي في الشارع، اتكلم مع الناس، وخلّص المهام اللي بيطلبوها منك
+        واكسب فلوس. الحارة عايشة لوحدها — القهوة، الكشري، الورشة، والميكروباصات كلها شغالة.
+      </p>
+      <button id="startBtn" class="primary big">ابدأ</button>
+      <div class="startFoot">اتحرك بالعصاية على الشمال · لف الكاميرا بسحب الشاشة · زرار «اتكلم» يظهر لما تقرب من حد</div>
+    </div>
+  </div>
+
+  <div id="map" class="hidden">
+    <div class="mapWrap">
+      <div class="mapHead"><span>خريطة القرية</span><button id="btnQuests" class="tog">المهام</button><button id="mapClose" class="tog">اقفل</button></div>
+      <canvas id="mapCanvas"></canvas>
+      <div id="questList" class="hidden">
+        <div class="qHead"><span>المهام</span><span class="qBtns"><button id="questPin" class="tog">علّقها على الشاشة</button><button id="questClose" class="tog">اقفل</button></span></div>
+        <div id="questBody"></div>
+      </div>
+    </div>
+  </div>
+  <div id="cutscene" class="hidden">
+    <video id="cutsceneVideo" muted playsinline preload="auto" disablepictureinpicture disableRemotePlayback></video>
+    <button id="cutsceneSkip" class="tog">تخطي</button>
+  </div>
+  <div id="fade"></div>
+  <div id="install" class="hidden">
+    <div class="instTxt" id="instTxt">ثبّت «حارتنا» على تليفونك — تفتح كتطبيق من غير نت</div>
+    <div class="instRow"><button id="instYes" class="primary">ثبّت اللعبة</button><button id="instNo" class="tog">بعدين</button></div>
+  </div>
+  <div id="ver"></div>
+  <div id="rotate" class="hidden"><div>لفّ الموبايل بالعرض أحسن</div></div>
+</div>
+<style>
+#cutscene{position:fixed;inset:0;z-index:80;background:#000;display:flex;align-items:center;justify-content:center}
+#cutscene.hidden{display:none}
+#cutscene video{width:100%;height:100%;object-fit:cover;object-position:center;background:#000;display:block}
+@media (orientation: landscape){
+  /* a portrait clip on a landscape screen: keep the whole figure, no crop */
+  #cutscene video{object-fit:contain}
+}
+#cutsceneSkip{position:absolute;inset-inline-end:12px;bottom:14px;font-family:Cairo,system-ui,sans-serif;font-size:13px;padding:8px 14px;border-radius:12px;border:1px solid rgba(233,229,217,.3);background:rgba(18,16,14,.72);color:#e9e5d7;z-index:81}
+#install{position:fixed;inset-inline:8px;bottom:8px;z-index:60;background:rgba(18,16,14,.94);border:1px solid rgba(233,229,217,.22);border-radius:14px;padding:10px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;color:#e9e5d7;font-family:Cairo,system-ui,sans-serif;font-size:13px;max-width:560px;margin:0 auto}
+#install.hidden{display:none}
+#install .instRow{display:flex;gap:8px;flex:0 0 auto}
+#install button{font-family:inherit;font-size:13px;padding:7px 12px;border-radius:10px;border:0}
+#install .primary{background:#2f5a8a;color:#fff}
+#install .tog{background:rgba(233,229,217,.14);color:#e9e5d7}
+.bagList{font-family:Cairo,system-ui,sans-serif;font-size:13px;color:#e9e5d7;opacity:.9;padding:4px 2px 8px;line-height:1.7}
+</style>
+<script>
+(function(){
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function(){ navigator.serviceWorker.register('./sw.js').catch(function(){}); });
+  }
+  var bar = document.getElementById('install');
+  var yes = document.getElementById('instYes'), no = document.getElementById('instNo');
+  var txt = document.getElementById('instTxt');
+  var deferred = null;
+  var standalone = false;
+  try {
+    standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  } catch (e) {}
+  function hide(){ bar.classList.add('hidden'); }
+  function show(){ if (!standalone) bar.classList.remove('hidden'); }
+  // the real prompt when the browser offers one
+  window.addEventListener('beforeinstallprompt', function(e){
+    e.preventDefault(); deferred = e;
+    show();
+  });
+  window.addEventListener('appinstalled', function(){ hide(); try { localStorage.setItem('hartna_install_off','1'); } catch(err){} });
+  // no prompt available (Chrome sometimes withholds it): say exactly what to tap
+  function steps(){
+    txt.innerHTML = 'من قائمة المتصفح (⋮) فوق يمين ← «إضافة إلى الشاشة الرئيسية» ← تثبيت. هتفتح بعدها كتطبيق من غير نت.';
+    bar.classList.remove('hidden');
+  }
+  function install(){
+    // show the steps first, then fire the real prompt over them: if the browser
+    // never answers (or withholds the prompt entirely) he still sees what to tap
+    steps();
+    if (deferred) {
+      var d = deferred; deferred = null;
+      d.prompt();
+      d.userChoice.then(function(c){ if (c && c.outcome === 'accepted') hide(); }).catch(function(){});
+    }
+  }
+  yes.addEventListener('click', function(){ install(); });
+  no.addEventListener('click', function(){ hide(); try { localStorage.setItem('hartna_install_off','1'); } catch(err){} });
+  var mi = document.getElementById('menuInstall');
+  if (mi) mi.addEventListener('click', function(){ install(); });
+  // show the bar on a normal browser tab even before the prompt arrives, so the
+  // button is always findable
+  // ?clean=1 hides the install bar and the intro chrome so a screenshot shows the street
+  try { if (/[?&](clean|nobanner)=1/.test(location.search)) localStorage.setItem('hartna_install_off','1'); } catch(err){}
+  var off = false; try { off = !!localStorage.getItem('hartna_install_off'); } catch(err){}
+  if (!off && !standalone) setTimeout(show, 2500);
+})();
+</script>
+</body>
+</html>
