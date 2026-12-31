@@ -187,6 +187,7 @@ function makeMats() {
   MATS.bulb = new THREE.MeshBasicMaterial({ color: 0xffe2a8 });
   MATS.poster = new THREE.MeshBasicMaterial({ map: posterTex, vertexColors: true, side: THREE.DoubleSide });
   MATS.lamp = new THREE.MeshBasicMaterial({ color: 0xfff0cf });
+  MATS.headliner = new THREE.MeshBasicMaterial({ map: TEX.ceiling, color: 0xf2ead6, vertexColors: true });
 }
 
 // box with world-space UV scale (metres per texture tile)
@@ -282,10 +283,10 @@ const van = new THREE.Group();
 scene.add(van);
 
 const CAB = {
-  floorY: 0.40, roofY: 2.26, halfW: 0.82,
-  front: -1.50, rear: 3.50, cabZ: 0.36,
-  doorZ0: 0.15, doorZ1: 1.30,
-  cam: new V3(-0.38, 1.60, -0.05)
+  floorY: 0.46, roofY: 2.18, halfW: 0.76,
+  front: -1.50, rear: 3.06, cabZ: 0.45,
+  doorZ0: 0.62, doorZ1: 1.86,
+  cam: new V3(-0.42, 1.58, -0.44)
 };
 
 let CABIN_MODEL = null;
@@ -313,7 +314,7 @@ function mergeCabin(root) {
       pos[(vo + i) * 3] = v.x; pos[(vo + i) * 3 + 1] = v.y; pos[(vo + i) * 3 + 2] = v.z;
       if (N) v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); else v.set(0, 1, 0);
       nor[(vo + i) * 3] = v.x; nor[(vo + i) * 3 + 1] = v.y; nor[(vo + i) * 3 + 2] = v.z;
-      col[(vo + i) * 3] = p.col.r; col[(vo + i) * 3 + 1] = p.col.g; col[(vo + i) * 3 + 2] = p.col.b;
+      col[(vo + i) * 3] = p.col.r * 1.55; col[(vo + i) * 3 + 1] = p.col.g * 1.55; col[(vo + i) * 3 + 2] = p.col.b * 1.55;
     }
     if (p.g.index) { const gi = p.g.index.array; for (let i = 0; i < gi.length; i++) idx[io + i] = gi[i] + vo; io += gi.length; }
     else { for (let i = 0; i < P.count; i++) idx[io + i] = i + vo; io += P.count; }
@@ -324,9 +325,8 @@ function mergeCabin(root) {
   geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.92, metalness: 0.0,
-    side: THREE.DoubleSide, envMapIntensity: 0.15,
+  const mat = new THREE.MeshBasicMaterial({
+    vertexColors: true, side: THREE.DoubleSide,
     clippingPlanes: CAB_CLIP.slice(), clipShadows: true
   });
   const mesh = new THREE.Mesh(geo, mat);
@@ -362,31 +362,35 @@ function loadCabinModel() {
     o.scale.setScalar(0.85);
     o.position.set(0, 0, 0.56);
     renderer.localClippingEnabled = true;
-    const clip = new THREE.Plane(new V3(0, 0, -1), CAB.cabZ + 0.04);
+    const clip = new THREE.Plane(new V3(0, 0, -1), 0.52);
     const clipF = new THREE.Plane(new V3(0, 0, 1), 1.34);
     CAB_CLIP[0] = clip; CAB_CLIP[1] = clipF;
     const junk = [];
     o.traverse(m => { if (m.isLight) junk.push(m); });
     junk.forEach(l => l.parent && l.parent.remove(l));
+    window.__matlog = [];
     o.traverse(m => {
       if (!m.isMesh) return;
       m.frustumCulled = false;
-      if (/Door_Slide_skin|Door_RL_skin|Door_RR_skin|3DGeom-141|3DGeom-66/.test(m.name || '')) { m.visible = false; return; }
+      if (/Door_Slide_skin|Door_RL_skin|Door_RR_skin|3DGeom-141/.test(m.name || '')) { m.visible = false; return; }
       const src = m.material; if (!src) return;
       const n = src.name || '';
-      let hex = 0x17181b;
+      let hex = 0x35373c;
       if (/plastic_dash/.test(n)) hex = 0x14151a;
       else if (/seat_fabric2/.test(n)) hex = 0x22262c;
       else if (/seat_fabric1/.test(n)) hex = 0x3a3f48;
-      else if (/interior/.test(n)) hex = 0x191a1e;
-      else if (/DoorInner/.test(n)) hex = 0x101012;
-      else if (/BlackTrim/.test(n)) hex = 0x0c0c0e;
-      else if (/transit_lod0/.test(n)) hex = 0x1a1a1e;
+      else if (/interior/.test(n)) hex = 0x1b1d21;
+      else if (/DoorInner/.test(n)) hex = 0x24262a;
+      else if (/BlackTrim/.test(n)) hex = 0x2a2a2e;
+      else if (/transit_lod0/.test(n)) hex = 0x26282d;
       m.material = new THREE.MeshStandardMaterial({
         color: hex, roughness: 0.9, metalness: 0.0,
         side: THREE.DoubleSide, envMapIntensity: 0.15,
         clippingPlanes: [clip, clipF], clipShadows: true
       });
+      const bb = new THREE.Box3().setFromObject(m);
+      window.__matlog.push({ n: m.name, src: n, hex: hex.toString(16),
+        y: [+bb.min.y.toFixed(2), +bb.max.y.toFixed(2)], z: [+bb.min.z.toFixed(2), +bb.max.z.toFixed(2)] });
     });
     CABIN_MODEL = o; window.__cabin = o;
     van.add(o);
@@ -411,59 +415,132 @@ function buildCabin() {
   const H = C.roofY - C.floorY;
   const REAL = true;   // real cabin model supplies dash, wheel, gear, front seats
 
-  // floor + step well
-  b.add('floor', box(1.66, 0.07, C.rear - C.cabZ, 0.9), M(0, C.floorY - 0.035, (C.rear + C.cabZ) / 2));
-  b.add('metal', box(0.44, 0.06, 1.15, 0.5), M(0.62, C.floorY - 0.30, (C.doorZ0 + C.doorZ1) / 2));
-  b.add('metal', box(0.44, 0.30, 0.05, 0.5), M(0.62, C.floorY - 0.16, C.doorZ0 + 0.02));
-  b.add('metal', box(0.44, 0.30, 0.05, 0.5), M(0.62, C.floorY - 0.16, C.doorZ1 - 0.02));
-  // roof lining
-  b.add('ceiling', box(1.66, 0.05, C.rear - C.cabZ, 1.4), M(0, C.roofY + 0.025, (C.rear + C.cabZ) / 2));
+  // ================= rear body: built to the real front cabin's dimensions
+  const FW = C.halfW;                 // inner face of the side walls (matches the model)
+  const WT = 0.055;                   // wall thickness
+  const SILL = C.floorY + 0.56;       // window sill
+  const HEAD = C.roofY - 0.30;        // top of the window band
+  const Z0 = C.cabZ, Z1 = C.rear;
+  const mid = (a, bb) => (a + bb) / 2;
 
-  // side walls: lower panel, upper panel, pillars; door gap on +X
-  const segs = [[C.cabZ, C.doorZ0], [C.doorZ1, C.rear]];
-  for (const sgn of [-1, 1]) {
-    const x = sgn * C.halfW;
-    const list = sgn > 0 ? segs : [[C.cabZ, C.rear]];
-    for (const [z0, z1] of list) {
-      const len = z1 - z0, zc = (z0 + z1) / 2;
-      if (len < 0.02) continue;
-      b.add('panel', box(0.045, 0.72, len, 1.1), M(x, C.floorY + 0.36, zc));          // below window
-      b.add('panel', box(0.045, 0.23, len, 1.1), M(x, C.roofY - 0.115, zc));          // above window
-      b.add('metal', box(0.06, 0.05, len, 0.6), M(x, C.floorY + 0.74, zc));           // waist rail
+  // ---- floor, aisle mat, step well under the sliding door
+  b.add('floor', box(2 * FW + 0.02, 0.06, Z1 - Z0, 0.9), M(0, C.floorY - 0.03, mid(Z0, Z1)));
+  b.add('dark', box(0.36, 0.014, Z1 - Z0 - 0.34, 0.5), M(0.44, C.floorY + 0.008, mid(Z0, Z1) + 0.14));
+  b.add('metal', box(0.44, 0.05, C.doorZ1 - C.doorZ0 - 0.04, 0.5), M(FW + 0.2, C.floorY - 0.30, mid(C.doorZ0, C.doorZ1)));
+  b.add('metal', box(0.44, 0.30, 0.04, 0.5), M(FW + 0.2, C.floorY - 0.15, C.doorZ0 + 0.02));
+  b.add('metal', box(0.44, 0.30, 0.04, 0.5), M(FW + 0.2, C.floorY - 0.15, C.doorZ1 - 0.02));
+
+  // ---- one continuous crowned headliner: over the cab and back to the rear doors
+  {
+    const N = 7, HW = FW + 0.02;
+    const yy = (x) => C.roofY + 0.055 * (1 - Math.pow(x / HW, 2));
+    const zA = -0.98, zB = Z1;
+    for (let i = 0; i < N; i++) {
+      const x0 = -HW + (2 * HW) * i / N, x1 = -HW + (2 * HW) * (i + 1) / N;
+      const sl = Math.atan2(yy(x1) - yy(x0), x1 - x0);
+      b.add('headliner', box((x1 - x0) + 0.006, 0.028, zB - zA, 1.0),
+        M(mid(x0, x1), mid(yy(x0), yy(x1)), mid(zA, zB), 0, 0, -sl));
     }
-    // window band pillars
-    const pz = sgn > 0 ? [C.cabZ, C.doorZ0, C.doorZ1, 2.15, C.rear] : [C.cabZ, 0.85, 1.75, 2.65, C.rear];
-    for (const z of pz) b.add('panel', box(0.045, 0.52, 0.09, 1.1), M(x, C.floorY + 1.00, z));
-    // glass panes between pillars
-    for (let i = 0; i < pz.length - 1; i++) {
-      const a = pz[i] + 0.05, bb = pz[i + 1] - 0.05;
-      if (bb - a < 0.12) continue;
-      if (sgn > 0 && a > C.doorZ0 - 0.2 && bb < C.doorZ1 + 0.2) continue;
-      const g = new THREE.PlaneGeometry(bb - a, 0.50);
+    // front header: slopes from the top of the windscreen up to the roof
+    const hz0 = -1.38, hz1 = zA, hy0 = 2.00, hy1 = C.roofY;
+    const hl = Math.hypot(hz1 - hz0, hy1 - hy0);
+    b.add('headliner', box(2 * HW, 0.03, hl + 0.02, 1.0),
+      M(0, mid(hy0, hy1), mid(hz0, hz1), 0, -Math.atan2(hy1 - hy0, hz1 - hz0), 0));
+    // A-pillars and door frame posts (the model's are paper-thin)
+    for (const sgn of [-1, 1]) {
+      b.add('panel', box(0.07, 1.02, 0.07, 0.7), M(sgn * 0.845, 1.63, -1.14, 0, 0.19, 0));
+      b.add('panel', box(0.06, 1.00, 0.06, 0.7), M(sgn * 0.845, 1.60, -0.04, 0, 0.02, 0));
+      b.add('panel', box(0.07, 0.09, 1.14, 0.7), M(sgn * 0.845, 1.86, -0.59));
+    }
+    // sun visors
+    for (const sx of [-0.34, 0.32]) b.add('dark', box(0.34, 0.012, 0.13, 0.4), M(sx, C.roofY - 0.05, -0.86));
+    // front door glass + frames
+    for (const sgn of [-1, 1]) {
+      const g = new THREE.PlaneGeometry(0.92, 0.50);
       g.rotateY(sgn > 0 ? -Math.PI / 2 : Math.PI / 2);
-      b.add('glass', g, M(x, C.floorY + 1.00, (a + bb) / 2));
+      b.add('glass', g, M(sgn * (FW + 0.03), 1.44, -0.56));
     }
   }
 
-  // rear wall with window
-  b.add('panel', box(1.66, 0.72, 0.045, 1.1), M(0, C.floorY + 0.36, C.rear));
-  b.add('panel', box(1.66, 0.23, 0.045, 1.1), M(0, C.roofY - 0.115, C.rear));
-  b.add('panel', box(0.16, 0.52, 0.045, 1.1), M(-0.75, C.floorY + 1.00, C.rear));
-  b.add('panel', box(0.16, 0.52, 0.045, 1.1), M(0.75, C.floorY + 1.00, C.rear));
-  b.add('glass', new THREE.PlaneGeometry(1.3, 0.50), M(0, C.floorY + 1.00, C.rear - 0.01));
-
-  // front: dashboard, cowl, A-pillars, windshield
-  if (!REAL) {
-    b.add('dash', box(1.66, 0.42, 0.44, 0.55), M(0, 0.82, -1.25));
-    b.add('dash', box(1.66, 0.13, 0.40, 0.55), M(0, 1.06, -1.27));
-    b.add('dash', box(0.48, 0.17, 0.24, 0.5), M(-0.44, 1.15, -1.33));
-    b.add('dash', box(0.46, 0.34, 0.62, 0.5), M(0.02, 0.75, -0.95));
+  // ---- side walls: lower panel, window band with pillars and glass, upper rail
+  const winL = [[Z0 + 0.07, 1.30], [1.39, 2.12], [2.21, 2.99]];
+  const winR = [[1.95, 2.50], [2.59, 2.99]];
+  const doorHole = [C.doorZ0, C.doorZ1];
+  function subtract(z0, z1, holes) {
+    let segs = [[z0, z1]];
+    for (const [h0, h1] of holes) {
+      const out = [];
+      for (const [a, bb] of segs) {
+        if (h1 <= a || h0 >= bb) { out.push([a, bb]); continue; }
+        if (h0 > a) out.push([a, h0]);
+        if (h1 < bb) out.push([h1, bb]);
+      }
+      segs = out;
+    }
+    return segs.filter(s => s[1] - s[0] > 0.015);
   }
-  // windscreen glass inside the real cab frame
-  const ws = new THREE.PlaneGeometry(1.26, 0.74);
-  b.add('glass', ws, M(0, 1.48, -1.30));
+  function glazing(sgn, wins) {
+    const x = sgn * FW;
+    for (const [a, z1] of wins) {
+      const L = z1 - a, zc = mid(a, z1), ycen = mid(SILL, HEAD), Hh = HEAD - SILL;
+      const g = new THREE.PlaneGeometry(L - 0.015, Hh - 0.015);
+      g.rotateY(sgn > 0 ? -Math.PI / 2 : Math.PI / 2);
+      b.add('glass', g, M(x - sgn * 0.008, ycen, zc));
+      const t = 0.038;
+      b.add('dark', box(WT + 0.014, t, L, 0.4), M(x, HEAD - t / 2, zc));
+      b.add('dark', box(WT + 0.014, t, L, 0.4), M(x, SILL + t / 2, zc));
+      b.add('dark', box(WT + 0.014, Hh, t, 0.4), M(x, ycen, a + t / 2));
+      b.add('dark', box(WT + 0.014, Hh, t, 0.4), M(x, ycen, z1 - t / 2));
+      b.add('metal', box(0.075, 0.028, L, 0.4), M(x - sgn * 0.045, SILL - 0.018, zc));
+    }
+  }
+  function sideWall(sgn, wins, door) {
+    const x = sgn * FW;
+    const holes = door ? [door] : [];
+    for (const [a, bb] of subtract(Z0, Z1, holes)) {
+      b.add('panel', box(WT, SILL - C.floorY, bb - a, 0.9), M(x, mid(C.floorY, SILL), mid(a, bb)));
+      b.add('fabricR', box(0.016, 0.06, bb - a, 0.5), M(x - sgn * (WT / 2 + 0.008), SILL - 0.055, mid(a, bb)));
+      b.add('fabricB', box(0.016, 0.042, bb - a, 0.5), M(x - sgn * (WT / 2 + 0.008), SILL - 0.11, mid(a, bb)));
+    }
+    b.add('panel', box(WT, C.roofY - HEAD, Z1 + 1.02, 0.9), M(x, mid(HEAD, C.roofY), mid(-1.02, Z1)));
+    for (const [a, bb] of subtract(Z0, Z1, holes.concat(wins)))
+      b.add('panel', box(WT, HEAD - SILL, bb - a, 0.9), M(x, mid(SILL, HEAD), mid(a, bb)));
+    glazing(sgn, wins);
+    if (door) {
+      const d0 = door[0], d1 = door[1];
+      b.add('dark', box(WT + 0.02, 0.05, d1 - d0, 0.4), M(x, HEAD - 0.025, mid(d0, d1)));
+      b.add('dark', box(WT + 0.02, HEAD - C.floorY, 0.05, 0.4), M(x, mid(C.floorY, HEAD), d0));
+      b.add('dark', box(WT + 0.02, HEAD - C.floorY, 0.05, 0.4), M(x, mid(C.floorY, HEAD), d1));
+    }
+  }
+  sideWall(-1, winL, null);
+  sideWall(1, winR, doorHole);
 
-  // steering wheel (our own: the model's one is not in the cab shell we keep)
+  // ---- rear doors with two windows
+  {
+    const z = Z1;
+    b.add('panel', box(2 * FW, SILL - C.floorY, WT, 0.9), M(0, mid(C.floorY, SILL), z));
+    b.add('panel', box(2 * FW, C.roofY - HEAD, WT, 0.9), M(0, mid(HEAD, C.roofY), z));
+    b.add('panel', box(0.11, HEAD - SILL, WT, 0.9), M(0, mid(SILL, HEAD), z));
+    for (const s of [-1, 1]) b.add('panel', box(0.09, HEAD - SILL, WT, 0.9), M(s * (FW - 0.045), mid(SILL, HEAD), z));
+    for (const s of [-1, 1]) {
+      const g = new THREE.PlaneGeometry(FW - 0.16, HEAD - SILL - 0.02);
+      b.add('glass', g, M(s * mid(0.05, FW - 0.09), mid(SILL, HEAD), z - 0.008));
+      b.add('dark', box(0.03, HEAD - SILL, 0.03, 0.4), M(s * 0.075, mid(SILL, HEAD), z - 0.01));
+    }
+    b.add('dark', box(0.03, HEAD - SILL, 0.03, 0.4), M(0, mid(SILL, HEAD), z - 0.01));
+    b.add('metal', box(0.03, 0.20, 0.03, 0.4), M(-0.16, SILL - 0.14, z - 0.02));
+    b.add('metal', box(0.03, 0.20, 0.03, 0.4), M(0.16, SILL - 0.14, z - 0.02));
+  }
+
+  // ---- the hoop that joins the rear body to the real front cabin
+  b.add('panel', box(2 * FW + 0.02, 0.10, 0.06, 0.9), M(0, C.roofY - 0.05, Z0));
+  for (const s of [-1, 1]) b.add('panel', box(0.05, C.roofY - C.floorY, 0.06, 0.9), M(s * (FW - 0.025), mid(C.floorY, C.roofY), Z0));
+
+  // windscreen glass inside the real cab frame
+  b.add('glass', new THREE.PlaneGeometry(1.26, 0.74), M(0, 1.48, -1.30));
+
+  // steering wheel
   {
     const wx = -0.42, wy = 1.17, wz = -0.96, tilt = -0.52;
     const sw = new THREE.TorusGeometry(0.185, 0.021, 8, 24);
@@ -477,74 +554,61 @@ function buildCabin() {
     b.add('dark', new THREE.CylinderGeometry(0.055, 0.055, 0.045, 10), M(wx, wy, wz, 0, tilt + Math.PI / 2, 0));
     b.add('dark', new THREE.CylinderGeometry(0.035, 0.045, 0.26, 8), M(wx, wy - 0.09, wz - 0.10, 0, tilt - 0.5, 0));
   }
-  if (!REAL) {
-  // gear lever + handbrake
-  b.add('metal', box(0.03, 0.34, 0.03), M(0.02, 0.94, -1.02, 0, 0.1, 0.08));
-  b.add('dark', new THREE.SphereGeometry(0.035, 6, 5), M(0.02, 1.12, -1.04));
-  b.add('metal', box(0.03, 0.24, 0.03), M(-0.05, 0.90, -0.86, 0, 0, -0.25));
-  }
 
-  // seats
-  function seat(x, z, wide = 0.44, back = true) {
-    b.add('seat', box(wide, 0.11, 0.46, 0.55), M(x, 0.66, z));
-    b.add('metal', box(wide - 0.08, 0.14, 0.40, 0.6), M(x, 0.55, z));
-    if (back) b.add('seat', box(wide, 0.60, 0.11, 0.55), M(x, 1.00, z + 0.26, 0, 0.10, 0));
+  // ---- benches: steel frame, foam cushion, patterned fabric cover, backrest
+  function bench(zc, fab) {
+    const x0 = -FW + 0.03, x1 = 0.26;
+    const w = x1 - x0, xcen = mid(x0, x1);
+    for (const zz of [zc - 0.17, zc + 0.17]) {
+      b.add('metal', box(0.045, 0.34, 0.045, 0.4), M(x0 + 0.06, C.floorY + 0.17, zz));
+      b.add('metal', box(0.045, 0.34, 0.045, 0.4), M(x1 - 0.06, C.floorY + 0.17, zz));
+      b.add('metal', box(w - 0.08, 0.035, 0.035, 0.4), M(xcen, C.floorY + 0.20, zz));
+    }
+    b.add('metal', box(w, 0.05, 0.40, 0.5), M(xcen, 0.60, zc));
+    b.add(fab, box(w, 0.15, 0.46, 0.55), M(xcen, 0.745, zc));
+    b.add(fab, box(w, 0.05, 0.44, 0.4), M(xcen, 0.83, zc));
+    b.add(fab, box(w, 0.44, 0.12, 0.55), M(xcen, 1.02, zc + 0.255, 0, 0.10, 0));
+    b.add('metal', box(w, 0.025, 0.10, 0.4), M(xcen, 1.245, zc + 0.285));
+    b.add(fab, box(0.09, 0.10, 0.46, 0.5), M(x0 + 0.045, 0.80, zc));
   }
-  if (!REAL) {
-    seat(-0.44, -0.48);                 // driver
-    b.add('seat', box(0.44, 0.48, 0.11, 0.55), M(-0.44, 0.94, -0.22, 0, 0.10, 0));
-  }
+  bench(1.95, 'fabricR');
+  bench(2.72, 'fabricB');
 
-  // (no seat beside the driver: the boarding passenger stands there to pay)
-  // benches: patterned fabric covers
-  let bi = 0;
-  for (const z of [2.02, 2.88]) {
-    const fab = bi++ === 0 ? 'fabricR' : 'fabricB';
-    b.add(fab, box(1.12, 0.14, 0.50, 0.55), M(-0.24, 0.75, z));                          // cushion, top 0.82
-    b.add('metal', box(1.04, 0.16, 0.44, 0.6), M(-0.24, 0.62, z));
-    b.add(fab, box(1.12, 0.40, 0.12, 0.55), M(-0.24, 1.02, z + 0.29, 0, 0.10, 0));       // back, 0.82..1.22
-    b.add(fab, box(0.12, 0.10, 0.50, 0.55), M(0.28, 0.79, z));
-    b.add(fab, box(1.12, 0.06, 0.06, 0.4), M(-0.24, 1.24, z + 0.30));                    // piping on top
-  }
-  // colour bands along the walls + door edges (red over blue, like a real microbus)
-  for (const sgn of [-1, 1]) {
-    const x = sgn * (C.halfW - 0.028);
-    b.add('fabricR', box(0.02, 0.07, C.rear - C.cabZ, 0.5), M(x, C.floorY + 0.71, (C.rear + C.cabZ) / 2));
-    b.add('fabricB', box(0.02, 0.05, C.rear - C.cabZ, 0.5), M(x, C.floorY + 0.63, (C.rear + C.cabZ) / 2));
-  }
-  b.add('fabricR', box(0.03, 0.07, C.doorZ1 - C.doorZ0, 0.5), M(0.845, C.floorY + 1.40, (C.doorZ0 + C.doorZ1) / 2));
-  b.add('fabricB', box(0.03, 0.05, C.doorZ1 - C.doorZ0, 0.5), M(0.845, C.floorY + 1.33, (C.doorZ0 + C.doorZ1) / 2));
-  // posters: ceiling + partition behind the driver
+  // posters: ceiling + rear wall + lower wall panels
   for (let i = 0; i < 3; i++) {
-    const g = posterGeo(0.34, 0.34, i);
+    const g = posterGeo(0.32, 0.32, i);
     g.rotateX(Math.PI / 2);
-    b.add('poster', g, M(-0.35 + i * 0.36, C.roofY - 0.012, 1.05 + (i % 2) * 0.3, 0, 0, 0));
+    b.add('poster', g, M(-0.34 + i * 0.34, C.roofY + 0.052, 1.02 + (i % 2) * 0.34, 0, 0, 0));
   }
-  // posters on the walls (nothing hanging in the driver's line of sight)
-  b.add('poster', posterGeo(0.26, 0.26, 2), M(C.halfW - 0.05, 1.55, 0.75, Math.PI / 2, 0, 0));
-  b.add('poster', posterGeo(0.26, 0.26, 0), M(-C.halfW + 0.05, 1.58, 1.35, -Math.PI / 2, 0, 0));
+  b.add('poster', posterGeo(0.30, 0.30, 2), M(0.05, 1.30, Z1 - 0.05, Math.PI, 0, 0));
+  b.add('poster', posterGeo(0.24, 0.24, 0), M(-FW + 0.045, 0.74, 2.40, -Math.PI / 2, 0, 0));
+  b.add('poster', posterGeo(0.24, 0.24, 1), M(FW - 0.045, 0.74, 2.62, Math.PI / 2, 0, 0));
+
   // warm bulb in a small shade
-  b.add('bulb', new THREE.SphereGeometry(0.05, 8, 6), M(0, C.roofY - 0.10, 1.55));
-  b.add('metal', new THREE.CylinderGeometry(0.075, 0.055, 0.05, 8), M(0, C.roofY - 0.055, 1.55));
+  b.add('bulb', new THREE.SphereGeometry(0.05, 8, 6), M(0, C.roofY + 0.01, 1.55));
+  b.add('metal', new THREE.CylinderGeometry(0.075, 0.055, 0.05, 8), M(0, C.roofY + 0.055, 1.55));
 
   // handrails
   for (const sgn of [-1, 1]) {
-    const g = new THREE.CylinderGeometry(0.018, 0.018, 3.0, 6);
+    const g = new THREE.CylinderGeometry(0.018, 0.018, Z1 - Z0 - 0.2, 6);
     g.rotateX(Math.PI / 2);
-    b.add('metal', g, M(sgn * (C.halfW - 0.09), C.roofY - 0.14, 1.4));
+    b.add('metal', g, M(sgn * (FW - 0.085), C.roofY - 0.12, mid(Z0, Z1)));
   }
-  const g2 = new THREE.CylinderGeometry(0.018, 0.018, 1.4, 6);
-  b.add('metal', g2, M(0, C.roofY - 0.14, -0.30, 0, 0, Math.PI / 2));
+  {
+    const g2 = new THREE.CylinderGeometry(0.018, 0.018, 2 * FW - 0.1, 6);
+    b.add('metal', g2, M(0, C.roofY - 0.12, Z0 + 0.06, 0, 0, Math.PI / 2));
+  }
 
-  // sliding door slid back outside the opening
-  b.add('body', box(0.05, 1.30, 1.18, 1), M(0.90, C.floorY + 0.65, (C.doorZ1 + 2.50) / 2));
-  b.add('glass', new THREE.PlaneGeometry(1.0, 0.46), M(0.875, C.floorY + 1.00, (C.doorZ1 + 2.50) / 2, Math.PI / 2));
-  b.add('metal', box(0.02, 0.02, 1.2), M(0.87, C.floorY + 1.28, (C.doorZ1 + 2.50) / 2));
-
-  // door frame trim
-  b.add('metal', box(0.07, 0.06, 1.15, 0.6), M(0.83, C.floorY + 1.36, (C.doorZ0 + C.doorZ1) / 2));
-  b.add('metal', box(0.07, 1.30, 0.06, 0.6), M(0.83, C.floorY + 0.65, C.doorZ0));
-  b.add('metal', box(0.07, 1.30, 0.06, 0.6), M(0.83, C.floorY + 0.65, C.doorZ1));
+  // sliding door, slid back outside the opening
+  {
+    const dz = mid(C.doorZ1 + 0.06, C.doorZ1 + 0.06 + (C.doorZ1 - C.doorZ0));
+    b.add('panel', box(0.05, HEAD - C.floorY, C.doorZ1 - C.doorZ0, 1), M(FW + 0.20, mid(C.floorY, HEAD), dz));
+    const g = new THREE.PlaneGeometry(C.doorZ1 - C.doorZ0 - 0.16, HEAD - SILL - 0.06);
+    g.rotateY(-Math.PI / 2);
+    b.add('glass', g, M(FW + 0.17, mid(SILL, HEAD), dz));
+    b.add('metal', box(0.02, 0.02, C.doorZ1 - C.doorZ0, 0.5), M(FW + 0.17, HEAD - 0.04, dz));
+    b.add('metal', box(0.03, 0.12, 0.03, 0.4), M(FW + 0.17, mid(SILL, HEAD), dz - 0.1));
+  }
 
   // fare tray on the dash
   if (!REAL) {
@@ -557,10 +621,10 @@ function buildCabin() {
     bakeInto(g, key1, 0.62, new V3(-0.2, 0.1, -1).normalize(), 0.20, 0.30, { floorL: 0.30 });
     const p = g.attributes.position, col = g.attributes.color;
     const OPEN = [
-      [0.86, 0.15, 1.30, 0.70, 0.78],    // door: x fixed, z0..z1, y centre, y half
+      [0.76, 0.62, 1.86, 0.70, 0.80],    // door: x fixed, z0..z1, y centre, y half
       [0.0, -1.44, -1.44, 1.52, 0.40],   // windshield: z fixed, x centre, x half, y half
-      [-0.84, -1.5, 3.5, 0.40, 0.30],    // left window band
-      [0.84, -1.5, 3.5, 0.40, 0.30]
+      [-0.76, 0.45, 3.06, 0.40, 0.42],   // left window band
+      [0.76, 0.45, 3.06, 0.40, 0.42]
     ];
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
@@ -649,7 +713,7 @@ function addCabinExtras() {
     tparts.push({ g: st, m, c: new THREE.Color(i % 2 ? 0xa83030 : 0xc9a24a) });
   }
   TASSEL = new THREE.Mesh(mergeColored(tparts), new THREE.MeshBasicMaterial({ vertexColors: true }));
-  TASSEL.position.set(0.17, CAB.roofY - 0.02, -1.02);
+  TASSEL.position.set(0.34, CAB.roofY - 0.06, -0.80);
   van.add(TASSEL);
 }
 
@@ -1282,10 +1346,10 @@ function makeNote() {
 }
 
 const SEATS = [
-  { x: -0.58, z: 2.02, y: 0.82 },
-  { x: -0.18, z: 2.02, y: 0.82 },
-  { x: -0.58, z: 2.88, y: 0.82 },
-  { x: -0.18, z: 2.88, y: 0.82 }
+  { x: -0.58, z: 1.95, y: 0.82 },
+  { x: -0.18, z: 1.95, y: 0.82 },
+  { x: -0.58, z: 2.72, y: 0.82 },
+  { x: -0.18, z: 2.72, y: 0.82 }
 ];
 const seatUsed = SEATS.map(() => false);
 const people = [];
@@ -1467,7 +1531,7 @@ const LINES = [
 let STOPS = LINES[0].stops;
 const G = {
   mode: 'stop', stop: 0, dist: 0, v: 0, money: 0, fare: 10,
-  camYaw: -0.60, camPitch: -0.09, dragging: false, px: 0, py: 0,
+  camYaw: 0.0, camPitch: -0.08, dragging: false, px: 0, py: 0,
   wait: 0, called: false, boarding: 0, event: null, done: false, t: 0, look: -0.60, lastDrag: -9,
   line: 0, tripMoney: 0, dayMoney: 0, dayTrips: 0, events: []
 };
@@ -1867,6 +1931,7 @@ function tick(now) {
     const inf = renderer.info.render;
     ui.foot.textContent = 'مثلثات ' + inf.triangles.toLocaleString('en') + ' · دراو ' + inf.calls + ' · ' + fpsShown + ' ف/ث';
     window.__stats = { tris: inf.triangles, calls: inf.calls, fps: fpsShown };
+    window.__M = MATS;
     window.__pelvis = () => people.map(r => {
       const b = r.h.bones['Bip01 Pelvis']; const v = new THREE.Vector3(); b.getWorldPosition(v);
       const hd = r.h.bones['Bip01 Head']; const w = new THREE.Vector3(); hd.getWorldPosition(w);
