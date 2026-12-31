@@ -555,24 +555,27 @@ function buildCabin() {
     b.add('dark', new THREE.CylinderGeometry(0.035, 0.045, 0.26, 8), M(wx, wy - 0.09, wz - 0.10, 0, tilt - 0.5, 0));
   }
 
-  // ---- benches: steel frame, foam cushion, patterned fabric cover, backrest
-  function bench(zc, fab) {
-    const x0 = -FW + 0.03, x1 = 0.26;
-    const w = x1 - x0, xcen = mid(x0, x1);
-    for (const zz of [zc - 0.17, zc + 0.17]) {
-      b.add('metal', box(0.045, 0.34, 0.045, 0.4), M(x0 + 0.06, C.floorY + 0.17, zz));
-      b.add('metal', box(0.045, 0.34, 0.045, 0.4), M(x1 - 0.06, C.floorY + 0.17, zz));
-      b.add('metal', box(w - 0.08, 0.035, 0.035, 0.4), M(xcen, C.floorY + 0.20, zz));
+  // ---- seats: steel frame, foam cushion, patterned fabric, backrest (rows of 2 + 1)
+  const ROWS = [0.98, 1.52, 2.06, 2.60];
+  const SX = [-0.54, -0.14, 0.48];
+  function seatAt(x, z, fab, w) {
+    for (const dx of [-w / 2 + 0.055, w / 2 - 0.055]) {
+      b.add('metal', box(0.045, 0.34, 0.045, 0.4), M(x + dx, C.floorY + 0.17, z - 0.13));
+      b.add('metal', box(0.045, 0.34, 0.045, 0.4), M(x + dx, C.floorY + 0.17, z + 0.13));
     }
-    b.add('metal', box(w, 0.05, 0.40, 0.5), M(xcen, 0.60, zc));
-    b.add(fab, box(w, 0.15, 0.46, 0.55), M(xcen, 0.745, zc));
-    b.add(fab, box(w, 0.05, 0.44, 0.4), M(xcen, 0.83, zc));
-    b.add(fab, box(w, 0.44, 0.12, 0.55), M(xcen, 1.02, zc + 0.255, 0, 0.10, 0));
-    b.add('metal', box(w, 0.025, 0.10, 0.4), M(xcen, 1.245, zc + 0.285));
-    b.add(fab, box(0.09, 0.10, 0.46, 0.5), M(x0 + 0.045, 0.80, zc));
+    b.add('metal', box(w - 0.06, 0.03, 0.03, 0.4), M(x, C.floorY + 0.20, z - 0.13));
+    b.add('metal', box(w, 0.05, 0.40, 0.5), M(x, 0.60, z));
+    b.add(fab, box(w, 0.15, 0.46, 0.55), M(x, 0.745, z));
+    b.add(fab, box(w, 0.05, 0.44, 0.4), M(x, 0.83, z));
+    b.add(fab, box(w, 0.58, 0.12, 0.55), M(x, 1.09, z + 0.255, 0, 0.10, 0));
+    b.add('metal', box(w, 0.025, 0.10, 0.4), M(x, 1.385, z + 0.285));
   }
-  bench(1.95, 'fabricR');
-  bench(2.72, 'fabricB');
+  ROWS.forEach((z, ri) => {
+    SX.forEach((x, xi) => seatAt(x, z, (ri + xi) % 2 ? 'fabricB' : 'fabricR', xi === 2 ? 0.38 : 0.42));
+  });
+  // front bench next to the driver: two narrow seats
+  seatAt(0.26, -0.42, 'fabricB', 0.34);
+  seatAt(0.62, -0.42, 'fabricR', 0.28);
 
   // posters: ceiling + rear wall + lower wall panels
   for (let i = 0; i < 3; i++) {
@@ -1223,6 +1226,143 @@ function fallbackPerson() {
   return _fb;
 }
 
+
+
+function clusterPerson(geo, cell) {
+  const pos = geo.attributes.position;
+  if (!pos || pos.count < 400) return geo;
+  const key = new Map();
+  const rep = new Int32Array(pos.count);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const k = Math.round(v.x / cell) + ',' + Math.round(v.y / cell) + ',' + Math.round(v.z / cell);
+    let r = key.get(k);
+    if (r === undefined) { r = i; key.set(k, r); }
+    rep[i] = r;
+  }
+  const idx = geo.index ? geo.index.array : null;
+  const n = idx ? idx.length : pos.count;
+  const out = [];
+  for (let i = 0; i < n; i += 3) {
+    const a = rep[idx ? idx[i] : i], b = rep[idx ? idx[i + 1] : i + 1], c = rep[idx ? idx[i + 2] : i + 2];
+    if (a === b || b === c || a === c) continue;
+    out.push(a, b, c);
+  }
+  if (out.length < 60) return geo;
+  // compact
+  const remap = new Int32Array(pos.count).fill(-1);
+  let next = 0;
+  for (const i of out) if (remap[i] < 0) remap[i] = next++;
+  const ng = new THREE.BufferGeometry();
+  for (const name in geo.attributes) {
+    const src = geo.attributes[name];
+    const arr = new Float32Array(next * src.itemSize);
+    for (let i = 0; i < pos.count; i++) {
+      const r = remap[i];
+      if (r < 0) continue;
+      for (let k = 0; k < src.itemSize; k++) arr[r * src.itemSize + k] = src.array[i * src.itemSize + k];
+    }
+    ng.setAttribute(name, new THREE.BufferAttribute(arr, src.itemSize));
+  }
+  ng.setIndex(out.map(i => remap[i]));
+  return ng;
+}
+
+const HUMAN_ATLAS = new Map();
+function humanAtlas(meshes) {
+  const maps = [];
+  for (const m of meshes) {
+    const mp = m.material && m.material.map;
+    if (!mp || !mp.image) return null;
+    maps.push(mp);
+  }
+  if (maps.length > 4) return null;
+  const key = maps.map(x => x.uuid).join('|');
+  const hit = HUMAN_ATLAS.get(key);
+  if (hit) return hit;
+  const Q = 512, S = 1024;
+  const cv = document.createElement('canvas');
+  cv.width = S; cv.height = S;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#c8a184'; ctx.fillRect(0, 0, S, S);
+  const slots = [];
+  for (let i = 0; i < maps.length; i++) {
+    const ox = (i % 2) * Q, oy = ((i / 2) | 0) * Q;
+    try { ctx.drawImage(maps[i].image, ox, oy, Q, Q); } catch (e) { return null; }
+    slots.push([ox / S, oy / S]);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.flipY = false;
+  tex.colorSpace = maps[0].colorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  const rec = { tex, slots };
+  HUMAN_ATLAS.set(key, rec);
+  return rec;
+}
+// merge a person's 3 skinned meshes into 1 draw call, keeping every texture in a shared atlas
+function mergeHumanSkins(obj) {
+  const meshes = [];
+  obj.traverse(o => { if (o.isSkinnedMesh) meshes.push(o); });
+  if (meshes.length < 2) return;
+  const sk = meshes[0].skeleton;
+  const b0 = sk.bones[0];
+  for (const m of meshes) if (!m.skeleton || m.skeleton.bones[0] !== b0) return;
+  const atlas = humanAtlas(meshes);
+  const A = ['position', 'normal', 'uv', 'skinIndex', 'skinWeight'];
+  let vc = 0, ic = 0;
+  for (const m of meshes) {
+    const g = m.geometry;
+    vc += g.attributes.position.count;
+    ic += g.index ? g.index.count : g.attributes.position.count;
+  }
+  const geo = new THREE.BufferGeometry();
+  for (const a of A) {
+    const size = meshes[0].geometry.attributes[a] ? meshes[0].geometry.attributes[a].itemSize : 0;
+    if (size) geo.setAttribute(a, new THREE.BufferAttribute(new Float32Array(vc * size), size));
+  }
+  const col = new THREE.BufferAttribute(new Float32Array(vc * 3), 3);
+  const idx = new Uint32Array(ic);
+  let vo = 0, io = 0, at = 0;
+  for (let mi = 0; mi < meshes.length; mi++) {
+    const m = meshes[mi];
+    const g = m.geometry, n = g.attributes.position.count;
+    const slot = atlas ? atlas.slots[mi] : [0, 0];
+    const us = atlas ? 0.5 : 1;
+    for (const a of A) {
+      const src = g.attributes[a], dst = geo.attributes[a];
+      if (!src || !dst) continue;
+      dst.array.set(src.array.subarray(0, n * src.itemSize), vo * src.itemSize);
+    }
+    if (atlas && geo.attributes.uv) {
+      const uv = geo.attributes.uv.array;
+      for (let i = 0; i < n; i++) {
+        uv[(vo + i) * 2] = uv[(vo + i) * 2] * us + slot[0];
+        uv[(vo + i) * 2 + 1] = uv[(vo + i) * 2 + 1] * us + slot[1];
+      }
+    }
+    const c = (m.material && m.material.color) ? m.material.color : new THREE.Color(0x888888);
+    for (let i = 0; i < n; i++) { col.array[(vo + i) * 3] = c.r; col.array[(vo + i) * 3 + 1] = c.g; col.array[(vo + i) * 3 + 2] = c.b; }
+    if (g.index) { const gi = g.index.array; for (let i = 0; i < gi.length; i++) idx[io + i] = gi[i] + vo; io += gi.length; }
+    else { for (let i = 0; i < n; i++) idx[io + i] = i + vo; io += n; }
+    at = Math.max(at, (m.material && m.material.alphaTest) || 0);
+    vo += n;
+  }
+  geo.setAttribute('color', col);
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  if (atlas) mat.map = atlas.tex;
+  if (at > 0) mat.alphaTest = at;
+  const mesh = new THREE.SkinnedMesh(geo, mat);
+  mesh.bind(sk, meshes[0].bindMatrix);
+  geo.computeBoundingSphere();
+  mesh.frustumCulled = true;
+  const parent = meshes[0].parent;
+  for (const m of meshes) { if (m.parent) m.parent.remove(m); }
+  parent.add(mesh);
+}
+
 class Human {
   constructor(src, clips) {
     this.clips = clips || null;
@@ -1233,16 +1373,22 @@ class Human {
         const m = o.material;
         const nm = (m.name || '');
         const tint = new THREE.Color(1, 1, 1);
+        if (nm.indexOf('head') >= 0) {
+          const t = Math.random();
+          tint.setRGB(0.90 + t * 0.16, 0.86 + t * 0.15, 0.82 + t * 0.14);
+        }
         if (nm.indexOf('body') >= 0) {
           const SHIRT = [0xffffff, 0xefe7d4, 0xa8bfd6, 0x6d7f96, 0xd9c27a, 0x9c6f4e, 0x4a5a48, 0x7a3b3b, 0x2e3440, 0xb9a3c9, 0x3f6f7a, 0xc98a6b, 0x5b6b8c];
           tint.setHex(SHIRT[(Math.random() * SHIRT.length) | 0]);
         }
         o.material = new THREE.MeshLambertMaterial({
           map: m.map || null, color: tint,
-          alphaTest: m.alphaTest || 0, transparent: false, side: m.side
+          alphaTest: (m.alphaTest || 0) || (nm.indexOf('opacity') >= 0 ? 0.45 : 0), transparent: false, side: m.side
         });
       }
     });
+    this.obj.scale.setScalar(0.965 + Math.random() * 0.07);
+    mergeHumanSkins(this.obj);
     this.bones = {};
     this.rest = {};
     for (const n of BONES) {
@@ -1346,14 +1492,15 @@ function makeNote() {
 }
 
 const SEATS = [
-  { x: -0.58, z: 1.95, y: 0.82 },
-  { x: -0.18, z: 1.95, y: 0.82 },
-  { x: -0.58, z: 2.72, y: 0.82 },
-  { x: -0.18, z: 2.72, y: 0.82 }
+  { x: -0.54, z: 0.98, y: 0.82 }, { x: -0.14, z: 0.98, y: 0.82 }, { x: 0.48, z: 0.98, y: 0.82 },
+  { x: -0.54, z: 1.52, y: 0.82 }, { x: -0.14, z: 1.52, y: 0.82 }, { x: 0.48, z: 1.52, y: 0.82 },
+  { x: -0.54, z: 2.06, y: 0.82 }, { x: -0.14, z: 2.06, y: 0.82 }, { x: 0.48, z: 2.06, y: 0.82 },
+  { x: -0.54, z: 2.60, y: 0.82 }, { x: -0.14, z: 2.60, y: 0.82 }, { x: 0.48, z: 2.60, y: 0.82 },
+  { x: 0.26, z: -0.42, y: 0.85 }, { x: 0.62, z: -0.42, y: 0.85 }
 ];
 const seatUsed = SEATS.map(() => false);
 const people = [];
-const PAY_SPOT = new V3(0.50, 0, -0.26);
+const PAY_SPOT = new V3(0.54, 0, 0.06);
 
 class Rider {
   constructor(model, fromOutside) {
@@ -1462,6 +1609,7 @@ class Rider {
     this.group.rotation.y = Math.PI;
   }
   leave() {
+    if (this.seat >= 0) { seatUsed[this.seat] = false; this.seat = -1; }
     const doorZ = (CAB.doorZ0 + CAB.doorZ1) / 2;
     Voice.play('getoff');
     if (this.state === 'sit' && this.h.actions && this.h.actions.stand) {
@@ -1586,8 +1734,8 @@ function spawnRiders(n) {
     r.place(4.3 + i * 0.6, doorZ, Math.PI);
     r.walkTo([
       { x: 2.6, z: doorZ }, { x: 1.45, z: doorZ + 0.1 }, { x: 1.00, z: doorZ },
-      { x: 0.62, z: doorZ - 0.1 }, { x: 0.58, z: 0.30 },
-      r.dodger ? { x: 0.58, z: 0.42 } : { x: PAY_SPOT.x, z: PAY_SPOT.z + i * 0.44 }
+      { x: 0.62, z: doorZ - 0.1 }, { x: 0.55, z: 0.30 },
+      r.dodger ? { x: 0.58, z: 0.42 } : { x: PAY_SPOT.x, z: PAY_SPOT.z + i * 0.30 }
     ]);
     people.push(r);
     G.boarding++;
@@ -1657,7 +1805,8 @@ function collect(r) {
   const doorZ = (CAB.doorZ0 + CAB.doorZ1) / 2;
   if (seat >= 0) {
     const s = SEATS[seat];
-    const pts = [{ x: 0.58, z: 0.6 }, { x: 0.58, z: s.z + 0.30 }, { x: s.x + 0.10, z: s.z + 0.10 }, { x: s.x, z: s.z }];
+    const pts = s.z < 0 ? [{ x: 0.50, z: 0.10 }, { x: s.x, z: s.z + 0.34 }, { x: s.x, z: s.z }]
+      : [{ x: 0.55, z: 0.30 }, { x: 0.20, z: 0.62 }, { x: 0.20, z: s.z + 0.34 }, { x: s.x, z: s.z + 0.20 }, { x: s.x, z: s.z }];
     r.walkTo(pts);
   } else {
     r.leave();
@@ -1838,7 +1987,18 @@ canvas.addEventListener('pointercancel', () => G.dragging = false);
 $('#again').onclick = () => location.reload();
 
 // ---------------------------------------------------------------- loop
+let CAMMODE = 0;
+const RIDE_CAM = new V3(0.10, 1.88, 3.00);
 let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsShown = 0, statT = 0;
+function setCamMode(m) {
+  CAMMODE = m ? 1 : 0;
+  G.camYaw = 0; G.look = 0; G.camPitch = CAMMODE ? -0.10 : -0.08; G.lastDrag = -9;
+  const b = document.getElementById('camBtn');
+  if (b) b.textContent = CAMMODE ? 'كاميرا: الركاب' : 'كاميرا: السواق';
+}
+const camBtnEl = document.getElementById('camBtn');
+if (camBtnEl) camBtnEl.addEventListener('click', () => setCamMode(CAMMODE ? 0 : 1));
+
 function tick(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -1909,16 +2069,23 @@ function tick(now) {
   }
   // camera
   const sway = Math.min(1, G.v / 9.6);
-  camera.position.set(
-    CAB.cam.x + Math.sin(G.t * 11.3) * 0.0035 * sway,
-    CAB.cam.y + Math.sin(G.t * 8.1) * 0.006 * sway,
-    CAB.cam.z
-  );
-  // the driver turns their head to whoever is paying
   const paying = people.some(r => r.state === 'pay');
-  if (paying && G.t - G.lastDrag > 1.2) G.look = lerp(G.look, -1.30, dt * 2.2);
-  else if (!paying && G.t - G.lastDrag > 2.5) G.look = lerp(G.look, G.camYaw, dt * 1.2);
-  camera.rotation.set(G.camPitch + Math.sin(G.t * 7.7) * 0.004 * sway, G.look, Math.sin(G.t * 5.3) * 0.004 * sway, 'YXZ');
+  if (CAMMODE === 1) {
+    // rider camera: back of the van, high, looking forward at the driver
+    camera.position.set(RIDE_CAM.x, RIDE_CAM.y + Math.sin(G.t * 8.1) * 0.006 * sway, RIDE_CAM.z);
+    if (G.t - G.lastDrag > 2.5) G.look = lerp(G.look, G.camYaw, dt * 1.6);
+    camera.rotation.set(-0.10 + G.camPitch * 0.6, G.look, 0, 'YXZ');
+  } else {
+    camera.position.set(
+      CAB.cam.x + Math.sin(G.t * 11.3) * 0.0035 * sway,
+      CAB.cam.y + Math.sin(G.t * 8.1) * 0.006 * sway,
+      CAB.cam.z
+    );
+    // the driver turns their head to whoever is paying
+    if (paying && G.t - G.lastDrag > 1.2) G.look = lerp(G.look, -1.30, dt * 2.2);
+    else if (!paying && G.t - G.lastDrag > 2.5) G.look = lerp(G.look, G.camYaw, dt * 1.2);
+    camera.rotation.set(G.camPitch + Math.sin(G.t * 7.7) * 0.004 * sway, G.look, Math.sin(G.t * 5.3) * 0.004 * sway, 'YXZ');
+  }
 
   renderer.render(scene, camera);
 
@@ -1942,6 +2109,7 @@ function tick(now) {
     window.__riders = () => people.map(r => ({ s: r.state, a: r.h.act, x: +r.group.position.x.toFixed(2), z: +r.group.position.z.toFixed(2), y: +r.h.obj.position.y.toFixed(2), m: r.h.obj.children.length }));
   }
   window.__humanSrc = humanSrc; window.__scene = scene; window.__van = van; window.__T = THREE; window.__camera = camera;
+  window.__camMode = m => setCamMode(m);
   requestAnimationFrame(tick);
 }
 window.__dbg = () => people.map(r => r.state + '@' + r.group.position.x.toFixed(2) + ',' + r.group.position.z.toFixed(2) + ' path' + r.path.length);
@@ -1976,12 +2144,12 @@ async function boot() {
   }
   await Promise.all(clipJobs);
   await Promise.all(PEOPLE.map(n => new Promise(res => {
-    gltfLoader.load('assets/people/' + n + '.glb', g => { humanSrc[n] = g; bump(8); res(); }, undefined, () => { bump(8); res(); });
+    gltfLoader.load('assets/people/' + n + '.glb', g => { g.scene.traverse(o => { if (o.isMesh && o.geometry) o.geometry = clusterPerson(o.geometry, 0.016); }); humanSrc[n] = g; bump(8); res(); }, undefined, () => { bump(8); res(); });
   })));
   G.tripStart = 0;
   buildMap();
   planEvents();
-  seedRiders(2);
+  seedRiders(+(new URLSearchParams(location.search).get('r') || 8));
   spawnPeds(0);
   updateHud();
   setBtns('نادي على الوقفة', callOut, 'كمّل', depart, false, false);
