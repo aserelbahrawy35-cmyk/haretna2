@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import { clone as skClone } from './lib/SkeletonUtils.js';
+import { HDRLoader } from './lib/HDRLoader.js';
 
 const $ = (s) => document.querySelector(s);
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
@@ -58,10 +59,30 @@ document.querySelectorAll('#qual button').forEach(b => {
   b.addEventListener('click', () => applyQuality(b.dataset.q));
 });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.setClearColor(0x9fb4c4, 1);
+renderer.setClearColor(0xb7c1c7, 1);
+renderer.toneMapping = THREE.NoToneMapping;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xa9bccb, 42, 150);
+scene.fog = new THREE.Fog(0xb7c1c7, 45, 145);
+const SKY = { tex: null, ready: false };
+function loadSky() {
+  return new Promise(res => {
+    new HDRLoader().load('assets/sky/noon_1k.hdr', t => {
+      t.mapping = THREE.EquirectangularReflectionMapping;
+      SKY.tex = t;
+      SKY.ready = true;
+      scene.background = t;
+      scene.backgroundIntensity = 1.0;
+      const pm = new THREE.PMREMGenerator(renderer);
+      pm.compileEquirectangularShader();
+      const env = pm.fromEquirectangular(t).texture;
+      scene.environment = env;
+      if ('environmentIntensity' in scene) scene.environmentIntensity = 1.0;
+      pm.dispose();
+      res(true);
+    }, undefined, () => res(false));
+  });
+}
 applyQuality(QNAME);
 const camera = new THREE.PerspectiveCamera(68, 1, 0.04, 240);
 
@@ -1263,6 +1284,7 @@ async function boot() {
   makeAtlas();
   makeNote();
   Voice.preload();
+  await loadSky();
   await loadTex(); bump(30);
   makeMats();
   MATS.sign = new THREE.MeshBasicMaterial({ map: atlasTex, vertexColors: true });
