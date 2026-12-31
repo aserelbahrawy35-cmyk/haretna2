@@ -37,7 +37,7 @@ resize();
 // ---------------------------------------------------------------- textures
 const TEX = {};
 const texLoader = new THREE.TextureLoader();
-const texNames = ['asphalt', 'paving', 'brick', 'plaster', 'metal', 'seat', 'panel', 'ceiling', 'floor', 'dash', 'body', 'shutter', 'shop', 'awning', 'shopatlas', 'facade1', 'facade2', 'facade3', 'facade4', 'facade5', 'facade6'];
+const texNames = ['asphalt', 'paving', 'brick', 'plaster', 'metal', 'seat', 'panel', 'ceiling', 'floor', 'dash', 'body', 'shutter', 'shop', 'awning', 'shops', 'wood', 'carton', 'facade1', 'facade2', 'facade3', 'facade4', 'facade5', 'facade6'];
 function loadTex() {
   return Promise.all(texNames.map(n => new Promise(res => {
     texLoader.load('assets/tex/' + n + '.jpg', t => {
@@ -72,7 +72,9 @@ function makeMats() {
   basic('body', TEX.body);
   basic('shutter', TEX.shutter);
   basic('shop', TEX.shop);
-  MATS.shopatlas = new THREE.MeshBasicMaterial({ map: TEX.shopatlas, vertexColors: true });
+  basic('shops', TEX.shops);
+  basic('wood', TEX.wood);
+  basic('carton', TEX.carton);
   MATS.awning = new THREE.MeshBasicMaterial({ map: TEX.awning, vertexColors: true, side: THREE.DoubleSide });
   for (let i = 1; i <= 6; i++) basic('facade' + i, TEX['facade' + i]);
   MATS.glass = new THREE.MeshBasicMaterial({ color: 0x9fb3c0, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
@@ -457,22 +459,24 @@ function makeBlock() {
       // roof parapet
       b.add(mat, box(0.25, 0.5, w, 1.6), M(face - sgn * 0.1, h + 0.25, zc));
       // photographic facade above the shop band
-      const fac = 'facade' + (1 + ((Math.random() * 4) | 0));
+      const fac = 'facade' + (1 + ((Math.random() * 3) | 0));
       const fh2 = h - gh;
       const fg = new THREE.PlaneGeometry(w, fh);
       const fuv = fg.attributes.uv;
       for (let k = 0; k < fuv.count; k++) fuv.setXY(k, fuv.getX(k) * (w / 4.0), fuv.getY(k) * (fh2 / 6.0));
       b.add(fac, fg, M(face - sgn * 0.045, gh + fh2 / 2, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
       // shopfront
-      const shut = Math.random() < 0.40;
+      const shut = Math.random() < 0.22;
       if (shut) {
         b.add('shutter', plane(w - 0.7, 2.5, 0.5), M(face - sgn * 0.06, 1.35, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
       } else {
-        const cell = (Math.random() * 3) | 0;
-        const pg = new THREE.PlaneGeometry(w - 0.7, 2.5);
+        const rr = Math.random();
+        const cell = rr < 0.62 ? 2 : (rr < 0.84 ? 1 : 0);
+        const sw = w - 0.7;
+        const pg = new THREE.PlaneGeometry(sw, 2.5);
         const puv = pg.attributes.uv;
-        for (let k = 0; k < puv.count; k++) puv.setXY(k, (cell + puv.getX(k)) / 3, puv.getY(k));
-        b.add('shopatlas', pg, M(face - sgn * 0.06, 1.35, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
+        for (let k = 0; k < puv.count; k++) puv.setXY(k, puv.getX(k) * (sw / 3.2), (cell + puv.getY(k)) / 3);
+        b.add('shops', pg, M(face - sgn * 0.06, 1.35, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
       }
       // awning over some shops
       if (Math.random() < 0.45) {
@@ -508,6 +512,33 @@ function makeBlock() {
     }
   }
 
+  // kerbside clutter: crates, cartons, barrels, a cafe chair, sacks
+  const PAVE = 0.152;
+  for (const sgn of [-1, 1]) {
+    for (let i = 0; i < 7; i++) {
+      const z = -BLOCK / 2 + 3 + i * 5.4 + rnd(-1.2, 1.2);
+      const x = sgn * (3.75 + rnd(0, 1.3));
+      const kind = (Math.random() * 5) | 0;
+      if (kind === 0) {           // stacked crates
+        const n = 1 + ((Math.random() * 3) | 0);
+        for (let k = 0; k < n; k++) b.add('wood', box(0.52, 0.32, 0.40, 0.5), M(x, PAVE + 0.16 + k * 0.33, z, rnd(-0.2, 0.2)));
+      } else if (kind === 1) {    // cartons
+        b.add('carton', box(0.46, 0.36, 0.40, 0.5), M(x, PAVE + 0.18, z, rnd(-0.4, 0.4)));
+        if (Math.random() < 0.6) b.add('carton', box(0.40, 0.30, 0.36, 0.5), M(x + 0.06, PAVE + 0.51, z + 0.04, rnd(-0.5, 0.5)));
+      } else if (kind === 2) {    // barrel
+        b.add('metal', new THREE.CylinderGeometry(0.29, 0.29, 0.86, 10), M(x, PAVE + 0.43, z));
+      } else if (kind === 3) {    // cafe chair + tiny table
+        b.add('wood', box(0.42, 0.05, 0.42, 0.5), M(x, PAVE + 0.45, z));
+        b.add('wood', box(0.42, 0.44, 0.05, 0.5), M(x, PAVE + 0.68, z + 0.19));
+        for (const dx of [-0.17, 0.17]) for (const dz of [-0.17, 0.17])
+          b.add('metal', box(0.03, 0.45, 0.03, 0.4), M(x + dx, PAVE + 0.22, z + dz));
+        if (Math.random() < 0.5) b.add('wood', new THREE.CylinderGeometry(0.26, 0.26, 0.04, 10), M(x + 0.75, PAVE + 0.72, z));
+      } else {                    // sacks
+        b.add('carton', box(0.44, 0.30, 0.36, 0.5), M(x, PAVE + 0.15, z, rnd(-0.6, 0.6)));
+        b.add('carton', box(0.40, 0.26, 0.34, 0.5), M(x + 0.5, PAVE + 0.13, z + 0.3, rnd(-0.6, 0.6)));
+      }
+    }
+  }
   // street furniture: poles + wires
   for (const sgn of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
@@ -528,7 +559,7 @@ function makeBlock() {
 }
 
 // ---------------------------------------------------------------- people
-const PEOPLE = ['m01', 'm07', 'm09', 'f14'];
+const PEOPLE = ['m01', 'm07', 'm09', 'f14', 'm15'];
 const gltfLoader = new GLTFLoader();
 const humanSrc = {};
 const BONES = ['Bip01 Pelvis', 'Bip01 Spine', 'Bip01 Spine1', 'Bip01 Spine2', 'Bip01 Neck', 'Bip01 Head',
@@ -548,8 +579,11 @@ class Human {
       if (o.isMesh || o.isSkinnedMesh) {
         o.frustumCulled = false;
         const m = o.material;
+        const nm = (m.name || '');
+        const tint = new THREE.Color(1, 1, 1);
+        if (nm.indexOf('body') >= 0) tint.setRGB(rnd(0.84, 1.10), rnd(0.86, 1.08), rnd(0.84, 1.12));
         o.material = new THREE.MeshLambertMaterial({
-          map: m.map || null, color: 0xffffff,
+          map: m.map || null, color: tint,
           alphaTest: m.alphaTest || 0, transparent: false, side: m.side
         });
       }
