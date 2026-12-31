@@ -1,7 +1,7 @@
 // حارتنا — offline app. The first online load pulls the whole game into the
 // cache (models, audio, textures, the bundle, the icons), so after that it
 // launches and plays with the network completely off.
-const CACHE = 'hartna-v604';
+const CACHE = 'hartna-v605';
 const CORE = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png'];
 
