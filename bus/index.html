@@ -20,6 +20,12 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0d1013;font-family:Ca
 .dot{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.28)}
 .dot.on{background:#f2b24b;box-shadow:0 0 8px #f2b24b}
 .dot.done{background:rgba(242,178,75,.45)}
+#map{left:10px;top:50%;transform:translateY(-50%);width:44px;height:158px;background:rgba(10,14,18,.42);border:1px solid rgba(255,255,255,.12);border-radius:14px;backdrop-filter:blur(6px)}
+#map .mline{position:absolute;left:50%;top:14px;bottom:14px;width:2px;margin-left:-1px;background:rgba(255,255,255,.18);border-radius:1px}
+#map .mdot{position:absolute;left:50%;width:7px;height:7px;margin-left:-3.5px;margin-bottom:-3.5px;border-radius:50%;background:rgba(255,255,255,.34)}
+#map .mdot.done{background:rgba(242,178,75,.55)}
+#map .mdot.on{background:#f2b24b;box-shadow:0 0 7px #f2b24b}
+#map #mvan{position:absolute;left:50%;width:11px;height:11px;margin-left:-5.5px;margin-bottom:-5.5px;border-radius:3px;background:#fff;box-shadow:0 0 9px rgba(255,255,255,.8);transition:none}
 #money{top:calc(8px + env(safe-area-inset-top));left:12px;font-size:clamp(15px,4.4vw,22px);font-weight:700;background:rgba(10,14,18,.55);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:5px 12px;backdrop-filter:blur(6px)}
 #money b{color:#f2b24b;font-size:1.12em}
 #money.flash{animation:fl .45s ease}
@@ -51,6 +57,7 @@ button:disabled{opacity:.42;filter:saturate(.4)}
 <body>
 <canvas id="c"></canvas>
 <div id="ui">
+  <div id="map" class="hud"><div class="mline"></div><div id="mdots"></div><b id="mvan"></b></div>
   <div id="top" class="hud">
     <div id="stopName"><small>الوقفة الجاية</small><span>—</span></div>
     <div id="route"></div>
@@ -63,9 +70,9 @@ button:disabled{opacity:.42;filter:saturate(.4)}
   </div>
   <div id="foot"></div>
 </div>
-<div id="load"><div class="t">الميكروباص</div><div id="bar"><i></i></div><div style="font-size:12px;opacity:.5">بيتحمّل…</div><div style="position:absolute;bottom:10px;left:0;right:0;text-align:center;font-size:10px;opacity:.35">الركاب: Microsoft Rocketbox (MIT) · تكستشرات: ambientCG (CC0) · سما: Poly Haven (CC0)</div>
+<div id="load"><div class="t">الميكروباص</div><div id="bar"><i></i></div><div style="font-size:12px;opacity:.5">بيتحمّل…</div><div style="position:absolute;bottom:10px;left:0;right:0;text-align:center;font-size:10px;opacity:.35">الركاب: Microsoft Rocketbox (MIT) · تكستشرات: ambientCG (CC0) · سما وأغراض: Poly Haven (CC0) · العربية: "Ford Transit With Light Bar" — circlegent (CC BY 4.0)</div>
 <div id="qual"><span>الجودة</span><button data-q="low">خفيف</button><button data-q="med" class="on">متوسط</button><button data-q="high">عالي</button></div></div>
-<div id="end"><h2>خلص المشوار</h2><p id="endTxt"></p><button id="again" style="min-width:auto">من الأول</button><div id="cr">الركاب: Microsoft Rocketbox (MIT) · تكستشرات: ambientCG (CC0) · سما: Poly Haven (CC0)</div></div>
+<div id="end"><h2>خلص المشوار</h2><p id="endTxt"></p><button id="again" style="min-width:auto">من الأول</button><div id="cr">الركاب: Microsoft Rocketbox (MIT) · تكستشرات: ambientCG (CC0) · سما وأغراض: Poly Haven (CC0) · العربية: "Ford Transit With Light Bar" — circlegent (CC BY 4.0)</div></div>
 <script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
 <script type="module" src="./game.js"></script>
 </body>

@@ -9,6 +9,8 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[(Math.random() * a.length) | 0];
+let _modelQ = [];
+function pickModel() { if (!_modelQ.length) _modelQ = PEOPLE.slice().sort(() => Math.random() - 0.5); return _modelQ.pop(); }
 
 const VOICE = { callout: '01_callout', fare: '02_fare', thanks: '03_thanks', getoff: '04_getoff', checkpoint: '05_checkpoint', respect: '06_respect', money: '07_money', change: '08_change' };
 const Voice = {
@@ -242,11 +244,74 @@ const van = new THREE.Group();
 scene.add(van);
 
 const CAB = {
-  floorY: 0.58, roofY: 1.98, halfW: 0.83,
-  front: -1.50, rear: 3.50,
+  floorY: 0.40, roofY: 2.26, halfW: 0.82,
+  front: -1.50, rear: 3.50, cabZ: 0.36,
   doorZ0: 0.15, doorZ1: 1.30,
-  cam: new V3(-0.42, 1.33, -0.42)
+  cam: new V3(-0.44, 1.62, -0.40)
 };
+
+let CABIN_MODEL = null;
+function cullTris(obj, test) {
+  const g = obj.geometry, pos = g.attributes.position, idx = g.index;
+  const n = idx ? idx.count : pos.count;
+  const v = new V3(), out = [];
+  for (let i = 0; i < n; i += 3) {
+    const a = idx ? idx.getX(i) : i, b = idx ? idx.getX(i + 1) : i + 1, c = idx ? idx.getX(i + 2) : i + 2;
+    let cx = 0, cy = 0, cz = 0;
+    for (const k of [a, b, c]) { v.fromBufferAttribute(pos, k); v.applyMatrix4(obj.matrixWorld); cx += v.x; cy += v.y; cz += v.z; }
+    if (test(cx / 3, cy / 3, cz / 3)) continue;
+    out.push(a, b, c);
+  }
+  const ng = new THREE.BufferGeometry();
+  ng.setAttribute('position', pos);
+  if (g.attributes.normal) ng.setAttribute('normal', g.attributes.normal);
+  if (g.attributes.uv) ng.setAttribute('uv', g.attributes.uv);
+  ng.setIndex(out);
+  obj.geometry = ng;
+  return n / 3 - out.length / 3;
+}
+
+function loadCabinModel() {
+  gltfLoader.load('assets/van/cabin.glb', g => {
+    const o = g.scene;
+    o.rotation.y = Math.PI;
+    o.scale.setScalar(0.85);
+    o.position.set(0, 0, 0.56);
+    renderer.localClippingEnabled = true;
+    const clip = new THREE.Plane(new V3(0, 0, -1), CAB.cabZ + 0.04);
+    const clipF = new THREE.Plane(new V3(0, 0, 1), 1.34);
+    const junk = [];
+    o.traverse(m => { if (m.isLight) junk.push(m); });
+    junk.forEach(l => l.parent && l.parent.remove(l));
+    o.traverse(m => {
+      if (!m.isMesh) return;
+      m.frustumCulled = false;
+      if (/Door_Slide_skin|Door_RL_skin|Door_RR_skin|3DGeom-141/.test(m.name || '')) { m.visible = false; return; }
+      const src = m.material; if (!src) return;
+      const n = src.name || '';
+      let hex = 0x17181b;
+      if (/plastic_dash/.test(n)) hex = 0x14151a;
+      else if (/seat_fabric2/.test(n)) hex = 0x22262c;
+      else if (/seat_fabric1/.test(n)) hex = 0x3a3f48;
+      else if (/interior/.test(n)) hex = 0x191a1e;
+      else if (/DoorInner/.test(n)) hex = 0x101012;
+      else if (/BlackTrim/.test(n)) hex = 0x0c0c0e;
+      else if (/transit_lod0/.test(n)) hex = 0x1a1a1e;
+      m.material = new THREE.MeshStandardMaterial({
+        color: hex, roughness: 0.9, metalness: 0.0,
+        side: THREE.DoubleSide, envMapIntensity: 0.15,
+        clippingPlanes: [clip, clipF], clipShadows: true
+      });
+    });
+    CABIN_MODEL = o; window.__cabin = o;
+    van.add(o);
+    o.updateMatrixWorld(true);
+    const glassMesh = o.getObjectByName('Mesh_0001_1');
+    if (glassMesh) glassMesh.visible = false;       // model windscreen: opaque; we use our own glass
+    const shell = o.getObjectByName('Mesh_0001');
+    if (shell) window.__culled = cullTris(shell, (x, y, z) => z < -0.45 && y > 1.08 && y < 1.78 && Math.abs(x) < 0.86);
+  }, undefined, e => { window.__cabinErr = String(e); });
+}
 
 function buildCabin() {
   const b = new Batcher();
@@ -254,20 +319,21 @@ function buildCabin() {
     new V3(x, y, z), new Q().setFromEuler(new THREE.Euler(rx, ry, rz)), new V3(1, 1, 1));
   const C = CAB;
   const H = C.roofY - C.floorY;
+  const REAL = true;   // real cabin model supplies dash, wheel, gear, front seats
 
   // floor + step well
-  b.add('floor', box(1.66, 0.07, C.rear - C.front, 0.9), M(0, C.floorY - 0.035, (C.rear + C.front) / 2));
+  b.add('floor', box(1.66, 0.07, C.rear - C.cabZ, 0.9), M(0, C.floorY - 0.035, (C.rear + C.cabZ) / 2));
   b.add('metal', box(0.44, 0.06, 1.15, 0.5), M(0.62, C.floorY - 0.30, (C.doorZ0 + C.doorZ1) / 2));
   b.add('metal', box(0.44, 0.30, 0.05, 0.5), M(0.62, C.floorY - 0.16, C.doorZ0 + 0.02));
   b.add('metal', box(0.44, 0.30, 0.05, 0.5), M(0.62, C.floorY - 0.16, C.doorZ1 - 0.02));
   // roof lining
-  b.add('ceiling', box(1.66, 0.05, C.rear - C.front, 1.4), M(0, C.roofY + 0.025, (C.rear + C.front) / 2));
+  b.add('ceiling', box(1.66, 0.05, C.rear - C.cabZ, 1.4), M(0, C.roofY + 0.025, (C.rear + C.cabZ) / 2));
 
   // side walls: lower panel, upper panel, pillars; door gap on +X
-  const segs = [[C.front, C.doorZ0], [C.doorZ1, C.rear]];
+  const segs = [[C.cabZ, C.doorZ0], [C.doorZ1, C.rear]];
   for (const sgn of [-1, 1]) {
     const x = sgn * C.halfW;
-    const list = sgn > 0 ? segs : [[C.front, C.rear]];
+    const list = sgn > 0 ? segs : [[C.cabZ, C.rear]];
     for (const [z0, z1] of list) {
       const len = z1 - z0, zc = (z0 + z1) / 2;
       if (len < 0.02) continue;
@@ -276,7 +342,7 @@ function buildCabin() {
       b.add('metal', box(0.06, 0.05, len, 0.6), M(x, C.floorY + 0.74, zc));           // waist rail
     }
     // window band pillars
-    const pz = sgn > 0 ? [C.front, -0.95, -0.05, C.doorZ0, C.doorZ1, 2.15, C.rear] : [C.front, -0.95, -0.05, 0.85, 1.75, 2.65, C.rear];
+    const pz = sgn > 0 ? [C.cabZ, C.doorZ0, C.doorZ1, 2.15, C.rear] : [C.cabZ, 0.85, 1.75, 2.65, C.rear];
     for (const z of pz) b.add('panel', box(0.045, 0.52, 0.09, 1.1), M(x, C.floorY + 1.00, z));
     // glass panes between pillars
     for (let i = 0; i < pz.length - 1; i++) {
@@ -297,37 +363,36 @@ function buildCabin() {
   b.add('glass', new THREE.PlaneGeometry(1.3, 0.50), M(0, C.floorY + 1.00, C.rear - 0.01));
 
   // front: dashboard, cowl, A-pillars, windshield
-  b.add('dash', box(1.66, 0.42, 0.44, 0.55), M(0, 0.82, -1.25));
-  b.add('dash', box(1.66, 0.13, 0.40, 0.55), M(0, 1.06, -1.27));
-  b.add('dash', box(0.48, 0.17, 0.24, 0.5), M(-0.44, 1.15, -1.33));
-  // engine cover between the seats
-  b.add('dash', box(0.46, 0.34, 0.62, 0.5), M(0.02, 0.75, -0.95));
-  // A-pillars + windscreen
-  for (const sgn of [-1, 1]) b.add('panel', box(0.10, 0.86, 0.10, 1.1), M(sgn * (C.halfW - 0.04), C.floorY + 0.96, -1.45));
-  b.add('panel', box(1.66, 0.16, 0.10, 1.1), M(0, C.roofY - 0.06, -1.45));
-  const ws = new THREE.PlaneGeometry(1.58, 0.78);
-  b.add('glass', ws, M(0, C.floorY + 0.98, -1.44));
-  // wiper + outside cowl (seen through the glass)
-  b.add('dark', box(0.55, 0.02, 0.02), M(-0.30, C.floorY + 0.56, -1.52));
-  b.add('body', box(1.7, 0.10, 0.30, 1), M(0, C.floorY + 0.52, -1.60));
-
-  // steering wheel
-  const sw = new THREE.TorusGeometry(0.185, 0.019, 6, 18);
-  b.add('dark', sw, M(-0.44, 1.06, -1.04, 0, -0.42, 0));
-  for (let i = 0; i < 3; i++) {
-    const g = box(0.17, 0.028, 0.028, 1);
-    g.translate(0.085, 0, 0);
-    g.rotateZ(i * Math.PI * 2 / 3);
-    b.add('dark', g, M(-0.44, 1.06, -1.04, 0, -0.42, 0));
+  if (!REAL) {
+    b.add('dash', box(1.66, 0.42, 0.44, 0.55), M(0, 0.82, -1.25));
+    b.add('dash', box(1.66, 0.13, 0.40, 0.55), M(0, 1.06, -1.27));
+    b.add('dash', box(0.48, 0.17, 0.24, 0.5), M(-0.44, 1.15, -1.33));
+    b.add('dash', box(0.46, 0.34, 0.62, 0.5), M(0.02, 0.75, -0.95));
   }
-  b.add('dark', box(0.05, 0.28, 0.05), M(-0.44, 0.96, -1.12, 0, -0.42, 0));
+  // windscreen glass inside the real cab frame
+  const ws = new THREE.PlaneGeometry(1.26, 0.74);
+  b.add('glass', ws, M(0, 1.48, -1.30));
+
+  // steering wheel (our own: the model's one is not in the cab shell we keep)
+  {
+    const wx = -0.42, wy = 1.17, wz = -0.96, tilt = -0.52;
+    const sw = new THREE.TorusGeometry(0.185, 0.021, 8, 24);
+    b.add('dark', sw, M(wx, wy, wz, 0, tilt, 0));
+    for (let i = 0; i < 3; i++) {
+      const g = box(0.17, 0.026, 0.030, 1);
+      g.translate(0.085, 0, 0);
+      g.rotateZ(i * Math.PI * 2 / 3 + 0.5);
+      b.add('dark', g, M(wx, wy, wz, 0, tilt, 0));
+    }
+    b.add('dark', new THREE.CylinderGeometry(0.055, 0.055, 0.045, 10), M(wx, wy, wz, 0, tilt + Math.PI / 2, 0));
+    b.add('dark', new THREE.CylinderGeometry(0.035, 0.045, 0.26, 8), M(wx, wy - 0.09, wz - 0.10, 0, tilt - 0.5, 0));
+  }
+  if (!REAL) {
   // gear lever + handbrake
   b.add('metal', box(0.03, 0.34, 0.03), M(0.02, 0.94, -1.02, 0, 0.1, 0.08));
   b.add('dark', new THREE.SphereGeometry(0.035, 6, 5), M(0.02, 1.12, -1.04));
   b.add('metal', box(0.03, 0.24, 0.03), M(-0.05, 0.90, -0.86, 0, 0, -0.25));
-  // rear view mirror + sun visors
-  b.add('panel', box(0.40, 0.14, 0.02, 1), M(-0.44, C.roofY - 0.14, -1.42, 0, 0.15, 0));
-  b.add('panel', box(0.40, 0.14, 0.02, 1), M(0.44, C.roofY - 0.14, -1.42, 0, 0.15, 0));
+  }
 
   // seats
   function seat(x, z, wide = 0.44, back = true) {
@@ -335,16 +400,18 @@ function buildCabin() {
     b.add('metal', box(wide - 0.08, 0.14, 0.40, 0.6), M(x, 0.55, z));
     if (back) b.add('seat', box(wide, 0.60, 0.11, 0.55), M(x, 1.00, z + 0.26, 0, 0.10, 0));
   }
-  seat(-0.44, -0.48);                 // driver
-  b.add('seat', box(0.44, 0.48, 0.11, 0.55), M(-0.44, 0.94, -0.22, 0, 0.10, 0));
+  if (!REAL) {
+    seat(-0.44, -0.48);                 // driver
+    b.add('seat', box(0.44, 0.48, 0.11, 0.55), M(-0.44, 0.94, -0.22, 0, 0.10, 0));
+  }
 
   // (no seat beside the driver: the boarding passenger stands there to pay)
   // benches
   for (const z of [1.78, 2.66]) {
-    b.add('seat', box(1.06, 0.12, 0.48, 0.55), M(-0.28, 0.66, z));
-    b.add('metal', box(1.00, 0.15, 0.42, 0.6), M(-0.28, 0.54, z));
-    b.add('seat', box(1.06, 0.62, 0.12, 0.55), M(-0.28, 1.00, z + 0.27, 0, 0.10, 0));
-    b.add('seat', box(0.10, 0.10, 0.48, 0.55), M(0.25, 0.72, z));
+    b.add('seat', box(1.12, 0.14, 0.50, 0.55), M(-0.24, 0.75, z));                       // cushion, top 0.82
+    b.add('metal', box(1.04, 0.16, 0.44, 0.6), M(-0.24, 0.62, z));
+    b.add('seat', box(1.12, 0.40, 0.12, 0.55), M(-0.24, 1.02, z + 0.29, 0, 0.10, 0));    // back, 0.82..1.22
+    b.add('seat', box(0.12, 0.10, 0.50, 0.55), M(0.28, 0.79, z));
   }
 
   // handrails
@@ -367,8 +434,10 @@ function buildCabin() {
   b.add('metal', box(0.07, 1.30, 0.06, 0.6), M(0.83, C.floorY + 0.65, C.doorZ1));
 
   // fare tray on the dash
-  b.add('metal', box(0.26, 0.02, 0.18, 0.3), M(-0.02, 1.13, -1.14));
-  b.add('metal', box(0.26, 0.05, 0.01, 0.3), M(-0.02, 1.15, -1.05));
+  if (!REAL) {
+    b.add('metal', box(0.26, 0.02, 0.18, 0.3), M(-0.02, 1.13, -1.14));
+    b.add('metal', box(0.26, 0.05, 0.01, 0.3), M(-0.02, 1.15, -1.05));
+  }
 
   const key1 = new V3(0.85, 0.35, -0.40).normalize();
   b.build(van, (g) => {
@@ -492,9 +561,12 @@ const BLOCK = 40, BLOCKS = 3;
 const blocks = [];
 let streetDist = 0;
 
-function makeBlock() {
+function makeBlock(idx) {
   const g = new THREE.Group();
   const b = new Batcher();
+  const station = idx === 1;
+  const stSgn = 1, stZ0 = -7, stZ1 = 5;
+  const PAVE = 0.152;
   const M = (x, y, z, ry = 0, rx = 0, rz = 0) => new THREE.Matrix4().compose(
     new V3(x, y, z), new Q().setFromEuler(new THREE.Euler(rx, ry, rz)), new V3(1, 1, 1));
 
@@ -517,6 +589,13 @@ function makeBlock() {
       const gh = 3.5, fh = 2.9;
       const h = gh + floors * fh;
       const zc = z + w / 2;
+      if (station && sgn === stSgn && zc + w / 2 > stZ0 - 1.5 && zc - w / 2 < stZ1 + 1.5) {
+        // set-back building behind the petrol station forecourt
+        b.add('plaster', box(6, 11, w, 2.2), M(sgn * 12.2, 5.5, zc));
+        b.add('facade1', new THREE.PlaneGeometry(w, 7), M(sgn * 9.15, 5.6, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
+        z += w + 0.35;
+        continue;
+      }
       const face = sgn * 6.0;
       const mat = Math.random() < 0.5 ? 'brick' : 'plaster';
       const depth = 7;
@@ -578,9 +657,81 @@ function makeBlock() {
     }
   }
 
-  // kerbside clutter: crates, cartons, barrels, a cafe chair, sacks
-  const PAVE = 0.152;
-  for (const sgn of [-1, 1]) {
+  // ---- petrol station (one block only) ----
+  if (station) {
+    const sx = stSgn * 6.6, cz = (stZ0 + stZ1) / 2, czw = stZ1 - stZ0;
+    // forecourt slab
+    b.add('paving', plane(6.4, czw, 1.2), M(sx, PAVE + 0.02, cz, 0, -Math.PI / 2));
+    // canopy
+    b.add('panel', box(6.0, 0.22, czw - 0.6, 1.4), M(sx, 4.15, cz));
+    b.add('sign', signQuad(czw - 1.0, 0.85, 7), M(sx - stSgn * 3.02, 4.05, cz, -Math.PI / 2 * stSgn));
+    for (const dz of [-1, 1]) {
+      b.add('metal', box(0.28, 4.0, 0.28, 0.8), M(sx - stSgn * 2.3, 2.0, cz + dz * (czw / 2 - 1.4)));
+      b.add('metal', box(0.28, 4.0, 0.28, 0.8), M(sx + stSgn * 2.3, 2.0, cz + dz * (czw / 2 - 1.4)));
+    }
+    // pumps
+    for (const dz of [-1.6, 1.6]) {
+      const px = sx - stSgn * 0.4;
+      b.add('metal', box(0.62, 0.12, 0.55, 0.6), M(px, PAVE + 0.06, cz + dz));
+      b.add('metal', box(0.52, 1.45, 0.44, 0.6), M(px, PAVE + 0.78, cz + dz));
+      b.add('panel', box(0.56, 0.42, 0.46, 0.5), M(px, PAVE + 1.68, cz + dz));
+      b.add('sign', signQuad(0.5, 0.34, 3), M(px - stSgn * 0.24, PAVE + 1.68, cz + dz, -Math.PI / 2 * stSgn));
+    }
+    // attendant's booth at the back
+    b.add('metal', box(1.5, 2.3, 2.0, 1), M(sx + stSgn * 2.4, PAVE + 1.15, cz - czw / 2 + 1.4));
+    b.add('panel', box(1.7, 0.14, 2.2, 1), M(sx + stSgn * 2.4, PAVE + 2.36, cz - czw / 2 + 1.4));
+    b.add('sign', signQuad(1.5, 0.55, 5), M(sx + stSgn * 2.4, PAVE + 2.1, cz - czw / 2 + 1.4 + 1.02, 0));
+  }
+
+  // ---- kiosk on the pavement ----
+  {
+    for (const sgn of [-1, 1]) {
+      if (Math.random() > 0.55) continue;
+      const kz = -BLOCK / 2 + 6 + Math.random() * (BLOCK - 14);
+      const kx = sgn * 4.55;
+      const P0 = PAVE;
+      // body
+      b.add('metal', box(1.15, 2.05, 1.7, 0.9), M(kx, P0 + 1.02, kz));
+      // window / goods display facing the street
+      const wg = new THREE.PlaneGeometry(1.5, 0.95);
+      const wuv = wg.attributes.uv;
+      for (let k = 0; k < wuv.count; k++) wuv.setXY(k, (1 + wuv.getX(k)) / 3, (2 + wuv.getY(k)) / 3);
+      b.add('shops', wg, M(kx - sgn * 0.60, P0 + 1.45, kz, -Math.PI / 2 * sgn));
+      // counter
+      b.add('wood', box(0.42, 0.07, 1.6, 0.5), M(kx - sgn * 0.78, P0 + 0.95, kz));
+      b.add('metal', box(0.10, 0.95, 1.6, 0.5), M(kx - sgn * 0.99, P0 + 0.48, kz));
+      // small goods on the counter
+      for (let k = 0; k < 3; k++)
+        b.add(k === 1 ? 'carton' : 'wood', box(0.16, 0.18, 0.24, 0.3), M(kx - sgn * 0.74, P0 + 1.08, kz - 0.5 + k * 0.5, rnd(-0.3, 0.3)));
+      // awning
+      const ag2 = new THREE.PlaneGeometry(1.15, 1.9);
+      const auv2 = ag2.attributes.uv;
+      for (let k = 0; k < auv2.count; k++) auv2.setXY(k, auv2.getX(k) * 2.0, auv2.getY(k) * 3.4);
+      ag2.rotateX(-Math.PI / 2);
+      ag2.rotateZ(sgn * 0.26);
+      b.add('awning', ag2, M(kx - sgn * 0.62, P0 + 2.28, kz));
+      // sign on top
+      b.add('sign', signQuad(1.6, 0.5, (Math.random() * SHOPS.length) | 0), M(kx - sgn * 0.60, P0 + 2.55, kz, -Math.PI / 2 * sgn));
+      // crate of bottles beside it
+      b.add('wood', box(0.42, 0.28, 0.34, 0.4), M(kx - sgn * 0.2, P0 + 0.14, kz + 1.15, 0.2));
+    }
+  }
+
+  // kerbside clutter
+  if (PROP_LIST.length) {
+    for (const sgn of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        const z = -BLOCK / 2 + 3.5 + i * 7.6 + rnd(-1.4, 1.4);
+        const x = sgn * (3.9 + rnd(0, 1.05));
+        const A = PROP_LIST[(Math.random() * PROP_LIST.length) | 0];
+        b.add(A.mat, A.geo.clone(), M(x, PAVE, z, rnd(0, 6.283))); window.__pcount = (window.__pcount||0)+1;
+        if (Math.random() < 0.55) {
+          const B = PROP_LIST[(Math.random() * PROP_LIST.length) | 0];
+          b.add(B.mat, B.geo.clone(), M(x + rnd(-0.55, 0.55), PAVE, z + rnd(-0.55, 0.55), rnd(0, 6.283)));
+        }
+      }
+    }
+  } else for (const sgn of [-1, 1]) {
     for (let i = 0; i < 7; i++) {
       const z = -BLOCK / 2 + 3 + i * 5.4 + rnd(-1.2, 1.2);
       const x = sgn * (3.75 + rnd(0, 1.3));
@@ -632,6 +783,95 @@ const CLIP_FILES = {
 };
 const ANIM = { m: {}, f: {} };
 const gltfLoader = new GLTFLoader();
+
+// ---------------------------------------------------------------- street props (Poly Haven, CC0)
+const PROP_LIST = [];
+const PROP_FILES = {
+  barrel: ['Barrel_01.glb', 0.92, 'wood'],
+  box:    ['cardboard_box_01.glb', 0.52, 'carton'],
+  chair:  ['WoodenChair_01.glb', 0.95, 'wood'],
+  table:  ['WoodenTable_01.glb', 0.76, 'wood'],
+  crate:  ['CheeseBox_01.glb', 0.36, 'wood'],
+  stool:  ['folding_wooden_stool.glb', 0.46, 'wood']
+};
+function triCount(g) { return (g.index ? g.index.count : g.attributes.position.count) / 3; }
+function clusterDecimate(geo, cell) {
+  const p = geo.attributes.position, u = geo.attributes.uv;
+  const src = geo.index ? geo.index.array : null;
+  const cnt = src ? src.length : p.count;
+  const map = new Map(), verts = [], uvs = [], outIdx = [];
+  const remap = new Int32Array(p.count);
+  const kx = 1 / cell;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const k = Math.round(x * kx) + ',' + Math.round(y * kx) + ',' + Math.round(z * kx);
+    let v = map.get(k);
+    if (v === undefined) {
+      v = verts.length / 3; map.set(k, v);
+      verts.push(x, y, z);
+      uvs.push(u ? u.getX(i) : 0, u ? u.getY(i) : 0);
+    }
+    remap[i] = v;
+  }
+  const seen = new Set();
+  const push = (a, b, c) => {
+    a = remap[a]; b = remap[b]; c = remap[c];
+    if (a === b || b === c || a === c) return;
+    const s = a < b ? (b < c ? a + ',' + b + ',' + c : (a < c ? a + ',' + c + ',' + b : c + ',' + a + ',' + b))
+                    : (a < c ? b + ',' + a + ',' + c : (b < c ? b + ',' + c + ',' + a : c + ',' + b + ',' + a));
+    if (seen.has(s)) return;
+    seen.add(s);
+    outIdx.push(a, b, c);
+  };
+  for (let i = 0; i < cnt; i += 3) push(src ? src[i] : i, src ? src[i + 1] : i + 1, src ? src[i + 2] : i + 2);
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts), 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
+  out.setIndex(outIdx);
+  out.computeVertexNormals();
+  return out;
+}
+function decimateTo(geo, target) {
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  const size = Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z);
+  let cell = size * 0.012, best = geo;
+  for (let it = 0; it < 14; it++) {
+    const g = clusterDecimate(geo, cell);
+    if (triCount(g) <= target) return g;
+    best = g; cell *= 1.35;
+  }
+  return best;
+}
+function prepProp(root, targetH) {
+  root.updateMatrixWorld(true);
+  const parts = [];
+  root.traverse(m => {
+    if (!m.isMesh) return;
+    const g = m.geometry.clone();
+    g.applyMatrix4(m.matrixWorld);
+    for (const k in g.attributes) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+    parts.push(g);
+  });
+  if (!parts.length) return null;
+  const geo = decimateTo(mergeGeos(parts), 1000);
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  const s = targetH / Math.max(0.001, bb.max.y - bb.min.y);
+  const cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2;
+  geo.applyMatrix4(new THREE.Matrix4().makeScale(s, s, s)
+    .multiply(new THREE.Matrix4().makeTranslation(-cx, -bb.min.y, -cz)));
+  return geo;
+}
+async function loadProps() {
+  await Promise.all(Object.entries(PROP_FILES).map(([k, [f, h, mat]]) => new Promise(res => {
+    gltfLoader.load('assets/props/' + f, g => {
+      const geo = prepProp(g.scene, h);
+      if (geo) { PROP_LIST.push({ geo, mat, h }); window.__proplog = window.__proplog || []; window.__proplog.push([f, triCount(geo)]); }
+      res();
+    }, undefined, () => res());
+  })));
+}
 const humanSrc = {};
 const BONES = ['Bip01 Pelvis', 'Bip01 Spine', 'Bip01 Spine1', 'Bip01 Spine2', 'Bip01 Neck', 'Bip01 Head',
   'Bip01 L Thigh', 'Bip01 L Calf', 'Bip01 L Foot', 'Bip01 R Thigh', 'Bip01 R Calf', 'Bip01 R Foot',
@@ -641,6 +881,21 @@ const AX = new V3(1, 0, 0), AY = new V3(0, 1, 0), AZ = new V3(0, 0, 1);
 
 function findBone(root, name) {
   return root.getObjectByName(name) || root.getObjectByName(name.replace(/ /g, '_')) || null;
+}
+
+let _fb = null;
+function fallbackPerson() {
+  if (_fb) return _fb;
+  const g = new THREE.Group();
+  const mat = new THREE.MeshLambertMaterial({ color: 0x5b6470 });
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.62, 4, 8), mat);
+  body.position.y = 0.98; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), mat);
+  head.position.y = 1.52; g.add(head);
+  const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.86, 8), mat);
+  legs.position.y = 0.43; g.add(legs);
+  _fb = { scene: g, animations: [] };
+  return _fb;
 }
 
 class Human {
@@ -653,7 +908,10 @@ class Human {
         const m = o.material;
         const nm = (m.name || '');
         const tint = new THREE.Color(1, 1, 1);
-        if (nm.indexOf('body') >= 0) tint.setRGB(rnd(0.84, 1.10), rnd(0.86, 1.08), rnd(0.84, 1.12));
+        if (nm.indexOf('body') >= 0) {
+          const SHIRT = [0xffffff, 0xefe7d4, 0xa8bfd6, 0x6d7f96, 0xd9c27a, 0x9c6f4e, 0x4a5a48, 0x7a3b3b, 0x2e3440, 0xb9a3c9, 0x3f6f7a, 0xc98a6b, 0x5b6b8c];
+          tint.setHex(SHIRT[(Math.random() * SHIRT.length) | 0]);
+        }
         o.material = new THREE.MeshLambertMaterial({
           map: m.map || null, color: tint,
           alphaTest: m.alphaTest || 0, transparent: false, side: m.side
@@ -763,10 +1021,10 @@ function makeNote() {
 }
 
 const SEATS = [
-  { x: -0.55, z: 1.78, y: 0.66 },
-  { x: -0.18, z: 1.78, y: 0.66 },
-  { x: -0.55, z: 2.66, y: 0.66 },
-  { x: -0.18, z: 2.66, y: 0.66 }
+  { x: -0.55, z: 1.78, y: 0.82 },
+  { x: -0.18, z: 1.78, y: 0.82 },
+  { x: -0.55, z: 2.66, y: 0.82 },
+  { x: -0.18, z: 2.66, y: 0.82 }
 ];
 const seatUsed = SEATS.map(() => false);
 const people = [];
@@ -774,7 +1032,10 @@ const PAY_SPOT = new V3(0.50, 0, -0.26);
 
 class Rider {
   constructor(model, fromOutside) {
-    this.h = new Human(humanSrc[model], ANIM[model.charAt(0) === 'f' ? 'f' : 'm']);
+    let src = humanSrc[model];
+    if (!src) src = humanSrc[PEOPLE.find(n => humanSrc[n])];
+    if (!src) src = fallbackPerson();
+    this.h = new Human(src, ANIM[model.charAt(0) === 'f' ? 'f' : 'm']);
     this.h.obj.position.set(0, 0, 0);
     this.human = this.h;
     this.group = new THREE.Group();
@@ -861,16 +1122,18 @@ class Rider {
       this.group.position.x = lerp(this.group.position.x, s.x, dt * 6);
       this.group.position.z = lerp(this.group.position.z, s.z - 0.02, dt * 6);
       if (this.h.actions.sit) {
-        this.h.obj.position.y = lerp(this.h.obj.position.y, 0, dt * 6);
+        this.h.obj.position.y = lerp(this.h.obj.position.y, -0.12, dt * 6);
         this.h.obj.position.z = lerp(this.h.obj.position.z, 0.44 * this.sitW, dt * 6);
       } else {
         this.h.obj.position.y = -0.42 * this.sitW;
       }
     }
+    const onFloor = (p.x < 0.95 && p.z > -0.75 && p.z < 3.4);
+    this.group.position.y = lerp(this.group.position.y, onFloor ? CAB.floorY : 0, dt * 8);
   }
   takeSeat() {
     const s = SEATS[this.seat];
-    this.group.position.set(s.x, 0, s.z - 0.02);
+    this.group.position.set(s.x, CAB.floorY, s.z - 0.02);
     this.group.rotation.y = Math.PI;
   }
   leave() {
@@ -963,16 +1226,33 @@ function setBtns(rl, ra, ll, la, rDis, lDis) {
   ui.left.textContent = ll; ui.left.onclick = la ? () => { Audio1.start(); la(); } : null;
   ui.right.disabled = !!rDis; ui.left.disabled = !!lDis;
 }
+let mapMax = 1;
+function buildMap() {
+  const box = document.getElementById('mdots');
+  if (!box) return;
+  mapMax = STOPS[STOPS.length - 1].d || 1;
+  box.innerHTML = STOPS.map((s, i) => '<i class="mdot" data-i="' + i + '" style="bottom:' + (14 + (s.d / mapMax) * 130) + 'px"></i>').join('');
+  updateMap();
+}
+function updateMap() {
+  const van = document.getElementById('mvan');
+  if (!van) return;
+  const p = clamp(G.dist / (mapMax || 1), 0, 1);
+  van.style.bottom = (14 + p * 130) + 'px';
+  const dots = document.querySelectorAll('#mdots .mdot');
+  for (let i = 0; i < dots.length; i++) dots[i].className = 'mdot' + (i < G.stop ? ' done' : i === G.stop ? ' on' : '');
+}
 function updateHud() {
   const s = STOPS[Math.min(G.stop + (G.mode === 'stop' ? 0 : 1), STOPS.length - 1)];
   ui.stop.innerHTML = '<small>' + (G.mode === 'stop' ? 'الوقفة' : 'الوقفة الجاية') + '</small><span>' + s.name + '</span>';
   ui.money.innerHTML = '<b>' + G.money + '</b> جنيه';
   ui.route.innerHTML = STOPS.map((_, i) => '<i class="dot ' + (i < G.stop ? 'done' : i === G.stop ? 'on' : '') + '"></i>').join('');
+  updateMap();
 }
 
 function spawnRiders(n) {
   for (let i = 0; i < n; i++) {
-    const model = pick(PEOPLE);
+    const model = pickModel();
     const r = new Rider(model);
     r.dodger = Math.random() < 0.34 && !G.dodgerQueued;
     if (r.dodger) G.dodgerQueued = true;
@@ -986,6 +1266,26 @@ function spawnRiders(n) {
     ]);
     people.push(r);
     G.boarding++;
+  }
+}
+
+function seedRiders(n) {
+  for (let k = 0; k < n; k++) {
+    const seat = freeSeat();
+    if (seat < 0) return;
+    const r = new Rider(pickModel(), false);
+    r.seat = seat;
+    r.state = 'sit';
+    r.sitW = 1; r.walkW = 0; r.payW = 0;
+    r.takeSeat();
+    if (r.h.actions && r.h.actions.sit) {
+      const a = r.h.actions.sit;
+      a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.play();
+      a.time = a.getClip().duration;
+      r.h.act = 'sit';
+      r.h.mixer.update(0);
+    }
+    people.push(r);
   }
 }
 
@@ -1014,8 +1314,8 @@ function callOut() {
   G.called = true;
   say('الرمل… الرمل… يا رمل!', 'التباع');
   Voice.play('callout');
-  const maxR = QUALITY[QNAME].riders;
-  spawnRiders(clamp(Math.random() < 0.5 ? 1 : 2, 1, maxR));
+  const maxR = Math.max(2, QUALITY[QNAME].riders);
+  spawnRiders(Math.random() < 0.4 ? 2 : Math.min(maxR, 3));
   setBtns('مستني الركاب…', () => {
     const p = people.find(x => x.state === 'pay');
     if (p) collect(p);
@@ -1151,6 +1451,8 @@ function finish() {
 function startLine(i) {
   G.line = i;
   STOPS = LINES[i].stops;
+  buildMap();
+  seatUsed.fill(false); people.length = 0;
   G.stop = 0; G.dist = 0; G.v = 0; G.mode = 'stop'; G.done = false;
   G.event = null; G.called = false; G.boarding = 0; G.dodgerQueued = false;
   G.forceStop = false;
@@ -1207,6 +1509,7 @@ function tick(now) {
       for (const ev of G.events) if (!ev.done && G.dist > ev.at) fireEvent(ev);
     }
     Audio1.engine(G.v / 9.6);
+    updateMap();
   } else {
     Audio1.engine(0);
   }
@@ -1272,6 +1575,7 @@ function tick(now) {
     window.__setCam = (x, y, z, yaw, pitch) => { CAB.cam.set(x, y, z); G.camYaw = yaw; G.look = yaw; G.camPitch = pitch; G.lastDrag = 1e9; window.__fixedCam = true; };
     window.__riders = () => people.map(r => ({ s: r.state, a: r.h.act, x: +r.group.position.x.toFixed(2), z: +r.group.position.z.toFixed(2), y: +r.h.obj.position.y.toFixed(2), m: r.h.obj.children.length }));
   }
+  window.__humanSrc = humanSrc; window.__scene = scene; window.__van = van; window.__T = THREE; window.__camera = camera;
   requestAnimationFrame(tick);
 }
 window.__dbg = () => people.map(r => r.state + '@' + r.group.position.x.toFixed(2) + ',' + r.group.position.z.toFixed(2) + ' path' + r.path.length);
@@ -1288,8 +1592,10 @@ async function boot() {
   await loadTex(); bump(30);
   makeMats();
   MATS.sign = new THREE.MeshBasicMaterial({ map: atlasTex, vertexColors: true });
+  loadCabinModel();
   buildCabin(); bump(15);
-  for (let i = 0; i < BLOCKS; i++) { const b = makeBlock(); street.add(b); blocks.push(b); }
+  await loadProps();
+  for (let i = 0; i < BLOCKS; i++) { const b = makeBlock(i); street.add(b); blocks.push(b); }
   bump(20);
   const clipJobs = [];
   for (const g of ['m', 'f']) for (const k in CLIP_FILES[g]) {
@@ -1306,7 +1612,9 @@ async function boot() {
     gltfLoader.load('assets/people/' + n + '.glb', g => { humanSrc[n] = g; bump(8); res(); }, undefined, () => { bump(8); res(); });
   })));
   G.tripStart = 0;
+  buildMap();
   planEvents();
+  seedRiders(2);
   updateHud();
   setBtns('نادي على الوقفة', callOut, 'كمّل', depart, false, false);
   say('خط ' + LINES[0].name + ' — نادي على الناس.', '');
