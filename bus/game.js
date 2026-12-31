@@ -184,10 +184,54 @@ function makeMats() {
   MATS.dark = new THREE.MeshBasicMaterial({ color: 0x14181c, vertexColors: true });
   MATS.fabricR = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x9c3232, vertexColors: true });
   MATS.fabricB = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x2f4f7c, vertexColors: true });
+  MATS.seatA = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x8d8878, vertexColors: true });
+  MATS.seatB = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x9a7f66, vertexColors: true });
+  MATS.seatSeam = new THREE.MeshBasicMaterial({ color: 0x1b1b18, vertexColors: true });
   MATS.bulb = new THREE.MeshBasicMaterial({ color: 0xffe2a8 });
   MATS.poster = new THREE.MeshBasicMaterial({ map: posterTex, vertexColors: true, side: THREE.DoubleSide });
   MATS.lamp = new THREE.MeshBasicMaterial({ color: 0xfff0cf });
   MATS.headliner = new THREE.MeshBasicMaterial({ map: TEX.ceiling, color: 0xf2ead6, vertexColors: true });
+}
+
+
+// rounded, bevelled foam slab: shape in XY extruded along Z, soft edges all round
+function pad(w, h, d, r, bev) {
+  r = Math.min(r, w / 2 - 0.001, h / 2 - 0.001);
+  bev = bev === undefined ? 0.022 : bev;
+  const s = new THREE.Shape();
+  const x0 = -w / 2 + r, x1 = w / 2 - r, y0 = -h / 2 + r, y1 = h / 2 - r;
+  s.moveTo(x0, -h / 2);
+  s.lineTo(x1, -h / 2); s.quadraticCurveTo(w / 2, -h / 2, w / 2, y0);
+  s.lineTo(w / 2, y1); s.quadraticCurveTo(w / 2, h / 2, x1, h / 2);
+  s.lineTo(x0, h / 2); s.quadraticCurveTo(-w / 2, h / 2, -w / 2, y1);
+  s.lineTo(-w / 2, y0); s.quadraticCurveTo(-w / 2, -h / 2, x0, -h / 2);
+  const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSize: bev, bevelThickness: bev, bevelSegments: 2, curveSegments: 5, steps: 1 });
+  g.translate(0, 0, -d / 2);
+  return g;
+}
+// seat back with the head rest grown into the same profile
+function backPad(w, h, d, bev) {
+  bev = bev === undefined ? 0.022 : bev;
+  const hw = w / 2, nw = w * 0.30, yb = -h / 2, yt = h / 2;
+  const s = new THREE.Shape();
+  s.moveTo(-hw + 0.03, yb);
+  s.lineTo(hw - 0.03, yb);
+  s.quadraticCurveTo(hw, yb, hw, yb + 0.03);
+  s.lineTo(hw, yb + h * 0.50);
+  s.quadraticCurveTo(hw, yb + h * 0.60, hw - 0.035, yb + h * 0.60);
+  s.quadraticCurveTo(nw + 0.02, yb + h * 0.66, nw + 0.01, yb + h * 0.78);
+  s.lineTo(nw + 0.01, yt - 0.05);
+  s.quadraticCurveTo(nw, yt, nw - 0.045, yt);
+  s.lineTo(-nw + 0.045, yt);
+  s.quadraticCurveTo(-nw, yt, -nw - 0.01, yt - 0.05);
+  s.lineTo(-nw - 0.01, yb + h * 0.78);
+  s.quadraticCurveTo(-nw - 0.02, yb + h * 0.66, -hw + 0.035, yb + h * 0.60);
+  s.quadraticCurveTo(-hw, yb + h * 0.60, -hw, yb + h * 0.50);
+  s.lineTo(-hw, yb + 0.03);
+  s.quadraticCurveTo(-hw, yb, -hw + 0.03, yb);
+  const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSize: bev, bevelThickness: bev, bevelSegments: 2, curveSegments: 5, steps: 1 });
+  g.translate(0, 0, -d / 2);
+  return g;
 }
 
 // box with world-space UV scale (metres per texture tile)
@@ -231,6 +275,115 @@ function Batcher() {
       groups.clear();
     }
   };
+}
+
+// ---- the driver's own arms, taken from a passenger model (rigged, with finger bones)
+let DRIVER = null;
+const DRV_TGT = { x: -0.33, y: 0.92, z: -0.26 };
+function buildDriverBody() {
+  const name = humanSrc['m07'] ? 'm07' : PEOPLE.find(n => humanSrc[n]);
+  const src = humanSrc[name];
+  if (!src) return;
+  const obj = skClone(src.scene);
+  const keep = [], heads = [];
+  obj.traverse(o => {
+    if (!o.isSkinnedMesh) return;
+    const nm = (o.material && o.material.name) || '';
+    if (/head|opacity/i.test(nm)) { o.visible = false; heads.push(o); return; }
+    o.frustumCulled = false;
+    const mat = new THREE.MeshLambertMaterial({ map: o.material.map || null, color: 0xffffff, alphaTest: 0 });
+    o.material = mat;
+    keep.push(o);
+  });
+  obj.position.set(0, 0, 0);
+  obj.rotation.y = Math.PI;
+  van.add(obj);
+  obj.updateMatrixWorld(true);
+  { const pv = findBone(obj, 'Bip01 Pelvis');
+    if (pv) { const w = pv.getWorldPosition(new THREE.Vector3());
+      obj.position.add(new THREE.Vector3(DRV_TGT.x - w.x, DRV_TGT.y - w.y, DRV_TGT.z - w.z)); } }
+  const D = { obj, heads, bones: {}, rest: {}, pw: {} };
+  for (const n of ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'L Clavicle', 'R Clavicle',
+    'L UpperArm', 'R UpperArm', 'L Forearm', 'R Forearm', 'L Hand', 'R Hand',
+    'L Thigh', 'R Thigh', 'L Calf', 'R Calf', 'L Foot', 'R Foot']) {
+    const b = findBone(obj, 'Bip01 ' + n);
+    if (b) D.bones[n] = b;
+  }
+  for (let f = 0; f < 5; f++) for (const sd of ['L', 'R']) {
+    for (const j of ['', '1', '2']) {
+      const nm = 'Bip01 ' + sd + ' Finger' + f + (j ? j : '');
+      const b = findBone(obj, nm);
+      if (b) D.bones[sd + 'F' + f + j] = b;
+    }
+  }
+  // seated pose: thighs forward, calves down, torso upright
+  obj.updateMatrixWorld(true);
+  for (const n in D.bones) { D.rest[n] = D.bones[n].quaternion.clone(); }
+  const setR = (n, axis, ang) => {
+    const b = D.bones[n]; if (!b) return;
+    const pq = new THREE.Quaternion(); b.parent.getWorldQuaternion(pq);
+    const ax = axis.clone().applyQuaternion(pq.invert()).normalize();
+    b.quaternion.copy(D.rest[n]).multiply(new THREE.Quaternion().setFromAxisAngle(ax, ang));
+  };
+  const AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0), AZ = new THREE.Vector3(0, 0, 1);
+  setR('L Thigh', AX, 1.46); setR('R Thigh', AX, 1.46);
+  setR('L Calf', AX, -1.50); setR('R Calf', AX, -1.50);
+  setR('L Foot', AX, 0.10); setR('R Foot', AX, 0.10);
+  setR('Spine', AX, 0.10); setR('Spine1', AX, 0.04);
+  obj.updateMatrixWorld(true);
+  D.grip = [new THREE.Vector3(-0.105, 0.155, 0.035), new THREE.Vector3(0.105, 0.155, 0.035)];
+  D.solve = function (steer) {
+    const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), steer);
+    for (let i = 0; i < 2; i++) {
+      const sd = i ? 'R' : 'L';
+      const ua = D.bones[sd + ' UpperArm'], fa = D.bones[sd + ' Forearm'], hd = D.bones[sd + ' Hand'];
+      if (!ua || !fa || !hd) continue;
+      // target on the rim, rotated with the wheel
+      const target = D.grip[i].clone().applyQuaternion(q);
+      target.z += 0.012;
+      WHEEL.localToWorld(target);
+      const S = ua.getWorldPosition(new THREE.Vector3());
+      const L1 = ua.getWorldPosition(new THREE.Vector3()).distanceTo(fa.getWorldPosition(tmp));
+      const L2 = fa.getWorldPosition(new THREE.Vector3()).distanceTo(hd.getWorldPosition(tmp2));
+      const toT = new THREE.Vector3().subVectors(target, S);
+      let d = toT.length();
+      d = Math.min(d, (L1 + L2) * 0.995);
+      const dir = toT.normalize();
+      const d1 = (L1 * L1 - L2 * L2 + d * d) / (2 * d);
+      const hh = Math.sqrt(Math.max(0, L1 * L1 - d1 * d1));
+      // elbow points down and out
+      const pole = new THREE.Vector3(i ? 1.30 : -1.30, -0.98, 0.33).normalize();
+      const perp = pole.sub(dir.clone().multiplyScalar(pole.dot(dir))).normalize();
+      const E = S.clone().add(dir.clone().multiplyScalar(d1)).add(perp.multiplyScalar(hh));
+      pointBone(ua, fa, E);
+      pointBone(fa, hd, target);
+      // curl the fingers round the rim
+      for (let f = 0; f < 5; f++) {
+        for (const j of ['', '1', '2']) {
+          const b = D.bones[sd + 'F' + f + j];
+          if (b) b.quaternion.copy(D.rest[sd + 'F' + f + j]).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), f === 4 ? 0.50 : 1.05));
+        }
+      }
+      obj.updateMatrixWorld(true);
+    }
+  };
+  DRIVER = D;
+  D.solve(0);
+}
+function pointBone(bone, child, targetWorld) {
+  bone.updateMatrixWorld(true);
+  const a = bone.getWorldPosition(new THREE.Vector3());
+  const b = child.getWorldPosition(new THREE.Vector3());
+  const cur = b.clone().sub(a).normalize();
+  const des = targetWorld.clone().sub(a).normalize();
+  if (cur.lengthSq() < 1e-8 || des.lengthSq() < 1e-8) return;
+  const qw = new THREE.Quaternion().setFromUnitVectors(cur, des);
+  const wq = bone.getWorldQuaternion(new THREE.Quaternion());
+  const nw = qw.multiply(wq);
+  const pq = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+  bone.quaternion.copy(pq.invert().multiply(nw));
+  bone.updateMatrixWorld(true);
 }
 function mergeGeos(list) {
   // manual merge (position, normal, uv) -> indexed
@@ -368,7 +521,6 @@ function loadCabinModel() {
     const junk = [];
     o.traverse(m => { if (m.isLight) junk.push(m); });
     junk.forEach(l => l.parent && l.parent.remove(l));
-    window.__matlog = [];
     o.traverse(m => {
       if (!m.isMesh) return;
       m.frustumCulled = false;
@@ -388,23 +540,136 @@ function loadCabinModel() {
         side: THREE.DoubleSide, envMapIntensity: 0.15,
         clippingPlanes: [clip, clipF], clipShadows: true
       });
-      const bb = new THREE.Box3().setFromObject(m);
-      window.__matlog.push({ n: m.name, src: n, hex: hex.toString(16),
-        y: [+bb.min.y.toFixed(2), +bb.max.y.toFixed(2)], z: [+bb.min.z.toFixed(2), +bb.max.z.toFixed(2)] });
     });
-    CABIN_MODEL = o; window.__cabin = o;
+    CABIN_MODEL = o;
     van.add(o);
     o.updateMatrixWorld(true);
     const glassMesh = o.getObjectByName('Mesh_0001_1');
     if (glassMesh) glassMesh.visible = false;       // model windscreen: opaque; we use our own glass
     const shell = o.getObjectByName('Mesh_0001');
-    if (shell) window.__culled = cullTris(shell, (x, y, z) => z < -0.45 && y > 1.08 && y < 1.78 && Math.abs(x) < 0.86);
+    if (shell) cullTris(shell, (x, y, z) => z < -0.45 && y > 1.08 && y < 1.78 && Math.abs(x) < 0.86);
     o.updateMatrixWorld(true);
     const merged = mergeCabin(o);
     van.remove(o);
     van.add(merged);
-    window.__cabin = merged;
-  }, undefined, e => { window.__cabinErr = String(e); });
+  }, undefined, () => {});
+}
+
+
+// ---- a hand that actually wraps the rim: palm, four 3-joint fingers, thumb, wrist, forearm
+function segGeo(a, b, r1, r2, radial) {
+  const dir = new THREE.Vector3().subVectors(b, a);
+  const len = dir.length();
+  if (len < 1e-5) return null;
+  const g = new THREE.CylinderGeometry(r2, r1, len, radial || 7, 1);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+  g.applyMatrix4(new THREE.Matrix4().compose(
+    new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
+  return g;
+}
+function joint(p, r) {
+  const g = new THREE.SphereGeometry(r, 7, 5);
+  g.translate(p.x, p.y, p.z);
+  return g;
+}
+function handGeo(side) {
+  const R = 0.186, TR = 0.0225, RING = TR + 0.0088;
+  const th = side > 0 ? 0.55 : Math.PI - 0.55;
+  const n = new THREE.Vector3(Math.cos(th), Math.sin(th), 0);
+  const t = new THREE.Vector3(-Math.sin(th), Math.cos(th), 0);
+  const b = new THREE.Vector3(0, 0, 1);
+  const C = n.clone().multiplyScalar(R);
+  const gs = [];
+  const at = (phi, along) => C.clone()
+    .add(n.clone().multiplyScalar(Math.cos(phi) * RING))
+    .add(b.clone().multiplyScalar(Math.sin(phi) * RING))
+    .add(t.clone().multiplyScalar(along));
+  // palm: slab on the driver's side of the rim, tilted along the tube
+  const palm = new THREE.SphereGeometry(0.038, 12, 9);
+  palm.applyMatrix4(new THREE.Matrix4().makeScale(1.0, 1.45, 0.60));
+  palm.applyMatrix4(new THREE.Matrix4().makeBasis(t, n, b));
+  const pc = C.clone().add(n.clone().multiplyScalar(-0.004)).add(b.clone().multiplyScalar(0.040));
+  palm.translate(pc.x, pc.y, pc.z);
+  gs.push(palm);
+  // four fingers, each three joints, curled over the far side of the tube
+  for (let f = 0; f < 4; f++) {
+    const along = (f - 1.5) * 0.0195;
+    const rad = 0.0078 - f * 0.0006;
+    const phis = [1.15, 0.62, 0.06, -0.62, -1.28, -1.92, -2.45];
+    let prev = at(phis[0], along);
+    for (let i = 1; i < phis.length; i++) {
+      const p2 = at(phis[i], along);
+      const sg = segGeo(prev, p2, rad, rad * 0.90);
+      if (sg) gs.push(sg);
+      gs.push(joint(p2, rad * 0.96));
+      prev = p2;
+    }
+  }
+  // thumb: lies along the near face, pointing in toward the wheel centre
+  const t0 = C.clone().add(n.clone().multiplyScalar(-0.030)).add(b.clone().multiplyScalar(0.052)).add(t.clone().multiplyScalar(side * 0.006));
+  const t1 = C.clone().add(n.clone().multiplyScalar(-0.062)).add(b.clone().multiplyScalar(0.050));
+  const t2 = C.clone().add(n.clone().multiplyScalar(-0.092)).add(b.clone().multiplyScalar(0.034));
+  const s1 = segGeo(t0, t1, 0.0105, 0.0094, 7); if (s1) gs.push(s1);
+  const s2 = segGeo(t1, t2, 0.0094, 0.0080, 7); if (s2) gs.push(s2);
+  gs.push(joint(t1, 0.0100), joint(t2, 0.0084));
+  // wrist + forearm running back behind the dash
+  const w0 = pc.clone().add(b.clone().multiplyScalar(0.020)).add(n.clone().multiplyScalar(-0.030));
+  const dArm = new THREE.Vector3(side * 0.34, -1.0, 0.30).normalize();
+  const w1 = w0.clone().add(dArm.clone().multiplyScalar(0.155));
+  const w2 = w1.clone().add(dArm.clone().multiplyScalar(0.24).add(new THREE.Vector3(0, 0, 0.05)));
+  const s3 = segGeo(w0, w1, 0.019, 0.025, 9); if (s3) gs.push(s3);
+  const s4 = segGeo(w1, w2, 0.025, 0.032, 9); if (s4) gs.push(s4);
+  gs.push(joint(w1, 0.025));
+
+  return mergeGeos(gs.filter(Boolean));
+}
+
+// ---------------------------------------------------------------- driver: wheel, hands, dash screen
+let WHEEL = null;
+function buildDriver() {
+  const rubber = new THREE.MeshLambertMaterial({ color: 0x14161a });
+  const skin = new THREE.MeshLambertMaterial({ color: 0x9c7052 });
+  const nail = new THREE.MeshLambertMaterial({ color: 0xb08a70 });
+  const grp = new THREE.Group();
+  grp.position.set(-0.30, 1.21, -0.79);
+  grp.rotation.x = -0.52;
+  // rim + spokes + hub in one geometry
+  const parts = [];
+  const rim = new THREE.TorusGeometry(0.186, 0.0225, 8, 30); parts.push(rim);
+  for (const a of [0, Math.PI * 0.66, Math.PI * 1.34]) {
+    const sp = new THREE.BoxGeometry(0.152, 0.030, 0.016);
+    sp.translate(0.078, 0, 0);
+    sp.rotateZ(a);
+    parts.push(sp);
+  }
+  const hub = new THREE.CylinderGeometry(0.052, 0.058, 0.05, 14); hub.rotateX(Math.PI / 2); parts.push(hub);
+  const wheelGeo = mergeGeos(parts);
+  const wheel = new THREE.Mesh(wheelGeo, rubber);
+  grp.add(wheel);
+  van.add(grp);
+  WHEEL = grp;
+  // dashboard screen with a lit display
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 84;
+  const cx = cv.getContext('2d');
+  cx.fillStyle = '#061018'; cx.fillRect(0, 0, 128, 84);
+  const g2 = cx.createLinearGradient(0, 0, 0, 84);
+  g2.addColorStop(0, 'rgba(60,200,235,.30)'); g2.addColorStop(1, 'rgba(20,90,140,.12)');
+  cx.fillStyle = g2; cx.fillRect(4, 4, 120, 76);
+  cx.strokeStyle = '#54d8f2'; cx.lineWidth = 3;
+  cx.beginPath(); cx.moveTo(8, 58); cx.lineTo(34, 52); cx.lineTo(52, 60); cx.lineTo(76, 34); cx.lineTo(96, 40); cx.lineTo(120, 22); cx.stroke();
+  cx.fillStyle = '#8ce8ff'; cx.font = 'bold 17px sans-serif'; cx.fillText('مشوار', 8, 22);
+  cx.fillStyle = '#eaf7ff'; cx.font = 'bold 22px sans-serif'; cx.fillText('٧٠', 92, 74);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.19, 0.125), new THREE.MeshBasicMaterial({ map: tex }));
+  scr.position.set(-0.02, 1.235, -1.175);
+  scr.rotation.set(-0.16, 0.10, 0);
+  van.add(scr);
+  const bez = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.15, 0.02), rubber);
+  bez.position.set(-0.02, 1.235, -1.19);
+  bez.rotation.set(-0.16, 0.10, 0);
+  van.add(bez);
 }
 
 function buildCabin() {
@@ -559,20 +824,35 @@ function buildCabin() {
   const ROWS = [0.98, 1.52, 2.06, 2.60];
   const SX = [-0.54, -0.14, 0.48];
   function seatAt(x, z, fab, w) {
+    const key = fab === 'fabricB' ? 'seatB' : 'seatA';
     for (const dx of [-w / 2 + 0.055, w / 2 - 0.055]) {
       b.add('metal', box(0.045, 0.34, 0.045, 0.4), M(x + dx, C.floorY + 0.17, z - 0.13));
       b.add('metal', box(0.045, 0.34, 0.045, 0.4), M(x + dx, C.floorY + 0.17, z + 0.13));
     }
     b.add('metal', box(w - 0.06, 0.03, 0.03, 0.4), M(x, C.floorY + 0.20, z - 0.13));
     b.add('metal', box(w, 0.05, 0.40, 0.5), M(x, 0.60, z));
-    b.add(fab, box(w, 0.15, 0.46, 0.55), M(x, 0.745, z));
-    b.add(fab, box(w, 0.05, 0.44, 0.4), M(x, 0.83, z));
-    b.add(fab, box(w, 0.58, 0.12, 0.55), M(x, 1.09, z + 0.255, 0, 0.10, 0));
-    b.add('metal', box(w, 0.025, 0.10, 0.4), M(x, 1.385, z + 0.285));
+    // foam cushion: rounded slab, front edge dipping a little
+    const cg = pad(w, 0.46, 0.14, 0.07, 0.028);
+    cg.rotateX(-Math.PI / 2);
+    cg.rotateX(-0.045);
+    b.add(key, cg, M(x, 0.795, z));
+    // back + head rest in one padded piece, leaning back
+    const bg = backPad(w * 0.88, 0.62, 0.125, 0.026);
+    b.add(key, bg, M(x, 1.005, z + 0.262, 0, -0.13, 0));
+    // stitch seam where the back meets the cushion, and across the head rest base
+    const sg = new THREE.CylinderGeometry(0.014, 0.014, w * 0.86, 6);
+    sg.rotateZ(Math.PI / 2);
+    b.add('seatSeam', sg, M(x, 0.855, z + 0.208, 0, -0.13, 0));
+    const hg = new THREE.CylinderGeometry(0.010, 0.010, w * 0.56, 6);
+    hg.rotateZ(Math.PI / 2);
+    b.add('seatSeam', hg, M(x, 1.145, z + 0.232, 0, -0.13, 0));
+    // grab handle on the back of the seat in front
+    b.add('metal', box(0.028, 0.028, 0.09, 0.4), M(x, 1.10, z + 0.33));
   }
   ROWS.forEach((z, ri) => {
     SX.forEach((x, xi) => seatAt(x, z, (ri + xi) % 2 ? 'fabricB' : 'fabricR', xi === 2 ? 0.38 : 0.42));
   });
+  seatAt(-0.30, -0.30, 'fabricR', 0.44);
   // front bench next to the driver: two narrow seats
   seatAt(0.26, -0.42, 'fabricB', 0.34);
   seatAt(0.62, -0.42, 'fabricR', 0.28);
@@ -1049,7 +1329,7 @@ function makeBlock(idx) {
         const z = -BLOCK / 2 + 3.5 + i * 7.6 + rnd(-1.4, 1.4);
         const x = sgn * (3.9 + rnd(0, 1.05));
         const A = PROP_LIST[(Math.random() * PROP_LIST.length) | 0];
-        b.add(A.mat, A.geo.clone(), M(x, PAVE, z, rnd(0, 6.283))); window.__pcount = (window.__pcount||0)+1;
+        b.add(A.mat, A.geo.clone(), M(x, PAVE, z, rnd(0, 6.283))); 
         if (Math.random() < 0.55) {
           const B = PROP_LIST[(Math.random() * PROP_LIST.length) | 0];
           b.add(B.mat, B.geo.clone(), M(x + rnd(-0.55, 0.55), PAVE, z + rnd(-0.55, 0.55), rnd(0, 6.283)));
@@ -1195,7 +1475,7 @@ async function loadProps() {
   await Promise.all(Object.entries(PROP_FILES).map(([k, [f, h, mat]]) => new Promise(res => {
     gltfLoader.load('assets/props/' + f, g => {
       const geo = prepProp(g.scene, h);
-      if (geo) { PROP_LIST.push({ geo, mat, h }); window.__proplog = window.__proplog || []; window.__proplog.push([f, triCount(geo)]); }
+      if (geo) { PROP_LIST.push({ geo, mat, h });  }
       res();
     }, undefined, () => res());
   })));
@@ -1679,7 +1959,7 @@ const LINES = [
 let STOPS = LINES[0].stops;
 const G = {
   mode: 'stop', stop: 0, dist: 0, v: 0, money: 0, fare: 10,
-  camYaw: 0.0, camPitch: -0.08, dragging: false, px: 0, py: 0,
+  camYaw: 0.0, camPitch: -0.20, dragging: false, px: 0, py: 0,
   wait: 0, called: false, boarding: 0, event: null, done: false, t: 0, look: -0.60, lastDrag: -9,
   line: 0, tripMoney: 0, dayMoney: 0, dayTrips: 0, events: []
 };
@@ -1992,12 +2272,15 @@ const RIDE_CAM = new V3(0.10, 1.88, 3.00);
 let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsShown = 0, statT = 0;
 function setCamMode(m) {
   CAMMODE = m ? 1 : 0;
-  G.camYaw = 0; G.look = 0; G.camPitch = CAMMODE ? -0.10 : -0.08; G.lastDrag = -9;
+  G.camYaw = 0; G.look = 0; G.camPitch = CAMMODE ? -0.10 : -0.20; G.lastDrag = -9;
+  if (DRIVER && DRIVER.heads) DRIVER.heads.forEach(o => { o.visible = CAMMODE === 1; });
   const b = document.getElementById('camBtn');
   if (b) b.textContent = CAMMODE ? 'كاميرا: الركاب' : 'كاميرا: السواق';
 }
-const camBtnEl = document.getElementById('camBtn');
-if (camBtnEl) camBtnEl.addEventListener('click', () => setCamMode(CAMMODE ? 0 : 1));
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (t && t.closest && t.closest('#camBtn')) { e.preventDefault(); setCamMode(CAMMODE ? 0 : 1); }
+}, true);
 
 function tick(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -2067,6 +2350,12 @@ function tick(now) {
     ui.right.textContent = paying ? 'خد الأجرة' : 'مستني الركاب…';
     ui.right.disabled = !paying;
   }
+  // driver hands: the wheel turns as the van works the road
+  if (WHEEL) {
+    const steer = Math.sin(G.dist * 0.42) * 0.20 + Math.sin(G.t * 0.83) * 0.055;
+    WHEEL.rotation.z = steer;
+    if (DRIVER) DRIVER.solve(steer);
+  }
   // camera
   const sway = Math.min(1, G.v / 9.6);
   const paying = people.some(r => r.state === 'pay');
@@ -2097,22 +2386,9 @@ function tick(now) {
     fpsAcc = 0; fpsN = 0;
     const inf = renderer.info.render;
     ui.foot.textContent = 'مثلثات ' + inf.triangles.toLocaleString('en') + ' · دراو ' + inf.calls + ' · ' + fpsShown + ' ف/ث';
-    window.__stats = { tris: inf.triangles, calls: inf.calls, fps: fpsShown };
-    window.__M = MATS;
-    window.__pelvis = () => people.map(r => {
-      const b = r.h.bones['Bip01 Pelvis']; const v = new THREE.Vector3(); b.getWorldPosition(v);
-      const hd = r.h.bones['Bip01 Head']; const w = new THREE.Vector3(); hd.getWorldPosition(w);
-      const s = SEATS[r.seat] || { x: 0, z: 0 };
-      return { st: r.state, pel: [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)], head: [+w.x.toFixed(2), +w.y.toFixed(2), +w.z.toFixed(2)], seat: [s.x, s.z], grp: [+r.group.position.x.toFixed(2), +r.group.position.z.toFixed(2)], rot: +r.group.rotation.y.toFixed(2) };
-    });
-    window.__setCam = (x, y, z, yaw, pitch) => { CAB.cam.set(x, y, z); G.camYaw = yaw; G.look = yaw; G.camPitch = pitch; G.lastDrag = 1e9; window.__fixedCam = true; };
-    window.__riders = () => people.map(r => ({ s: r.state, a: r.h.act, x: +r.group.position.x.toFixed(2), z: +r.group.position.z.toFixed(2), y: +r.h.obj.position.y.toFixed(2), m: r.h.obj.children.length }));
   }
-  window.__humanSrc = humanSrc; window.__scene = scene; window.__van = van; window.__T = THREE; window.__camera = camera;
-  window.__camMode = m => setCamMode(m);
   requestAnimationFrame(tick);
 }
-window.__dbg = () => people.map(r => r.state + '@' + r.group.position.x.toFixed(2) + ',' + r.group.position.z.toFixed(2) + ' path' + r.path.length);
 
 // ---------------------------------------------------------------- boot
 const bar = $('#bar i');
@@ -2129,6 +2405,7 @@ async function boot() {
   MATS.sign = new THREE.MeshBasicMaterial({ map: atlasTex, vertexColors: true });
   loadCabinModel();
   buildCabin(); bump(15);
+  buildDriver();
   await loadProps();
   for (let i = 0; i < BLOCKS; i++) { const b = makeBlock(i); street.add(b); blocks.push(b); }
   bump(20);
@@ -2146,6 +2423,7 @@ async function boot() {
   await Promise.all(PEOPLE.map(n => new Promise(res => {
     gltfLoader.load('assets/people/' + n + '.glb', g => { g.scene.traverse(o => { if (o.isMesh && o.geometry) o.geometry = clusterPerson(o.geometry, 0.016); }); humanSrc[n] = g; bump(8); res(); }, undefined, () => { bump(8); res(); });
   })));
+  buildDriverBody();
   G.tripStart = 0;
   buildMap();
   planEvents();
@@ -2161,7 +2439,6 @@ async function boot() {
     const a = cm[1].split(',').map(Number);
     CAB.cam.set(a[0], a[1], a[2]);
     G.camYaw = a[3]; G.camPitch = a[4]; G.look = a[3]; G.lastDrag = 1e9;
-    window.__fixedCam = true;
   }
   requestAnimationFrame(tick);
 }
