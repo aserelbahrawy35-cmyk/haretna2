@@ -37,7 +37,7 @@ resize();
 // ---------------------------------------------------------------- textures
 const TEX = {};
 const texLoader = new THREE.TextureLoader();
-const texNames = ['asphalt', 'paving', 'brick', 'plaster', 'metal', 'seat', 'panel', 'ceiling', 'floor', 'dash', 'body', 'shutter', 'shop'];
+const texNames = ['asphalt', 'paving', 'brick', 'plaster', 'metal', 'seat', 'panel', 'ceiling', 'floor', 'dash', 'body', 'shutter', 'shop', 'awning', 'shopatlas', 'facade1', 'facade2', 'facade3', 'facade4', 'facade5', 'facade6'];
 function loadTex() {
   return Promise.all(texNames.map(n => new Promise(res => {
     texLoader.load('assets/tex/' + n + '.jpg', t => {
@@ -72,6 +72,9 @@ function makeMats() {
   basic('body', TEX.body);
   basic('shutter', TEX.shutter);
   basic('shop', TEX.shop);
+  MATS.shopatlas = new THREE.MeshBasicMaterial({ map: TEX.shopatlas, vertexColors: true });
+  MATS.awning = new THREE.MeshBasicMaterial({ map: TEX.awning, vertexColors: true, side: THREE.DoubleSide });
+  for (let i = 1; i <= 6; i++) basic('facade' + i, TEX['facade' + i]);
   MATS.glass = new THREE.MeshBasicMaterial({ color: 0x9fb3c0, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
   MATS.sign = new THREE.MeshBasicMaterial({ map: null, vertexColors: true, transparent: false });
   MATS.dark = new THREE.MeshBasicMaterial({ color: 0x14181c, vertexColors: true });
@@ -255,7 +258,6 @@ function buildCabin() {
   b.add('dark', new THREE.SphereGeometry(0.035, 6, 5), M(0.02, 1.12, -1.04));
   b.add('metal', box(0.03, 0.24, 0.03), M(-0.05, 0.90, -0.86, 0, 0, -0.25));
   // rear view mirror + sun visors
-  b.add('dark', box(0.26, 0.09, 0.03), M(-0.02, C.roofY - 0.13, -1.40));
   b.add('panel', box(0.40, 0.14, 0.02, 1), M(-0.44, C.roofY - 0.14, -1.42, 0, 0.15, 0));
   b.add('panel', box(0.40, 0.14, 0.02, 1), M(0.44, C.roofY - 0.14, -1.42, 0, 0.15, 0));
 
@@ -450,35 +452,50 @@ function makeBlock() {
       const face = sgn * 6.0;
       const mat = Math.random() < 0.5 ? 'brick' : 'plaster';
       const depth = 7;
-      // main mass
+      // main mass (plain, the street face gets a photographic facade)
       b.add(mat, box(depth, h, w, mat === 'brick' ? 1.6 : 2.2), M(face + sgn * depth / 2, h / 2, zc));
       // roof parapet
       b.add(mat, box(0.25, 0.5, w, 1.6), M(face - sgn * 0.1, h + 0.25, zc));
+      // photographic facade above the shop band
+      const fac = 'facade' + (1 + ((Math.random() * 4) | 0));
+      const fh2 = h - gh;
+      const fg = new THREE.PlaneGeometry(w, fh);
+      const fuv = fg.attributes.uv;
+      for (let k = 0; k < fuv.count; k++) fuv.setXY(k, fuv.getX(k) * (w / 4.0), fuv.getY(k) * (fh2 / 6.0));
+      b.add(fac, fg, M(face - sgn * 0.045, gh + fh2 / 2, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
       // shopfront
-      const shut = Math.random() < 0.42;
-      b.add(shut ? 'shutter' : 'shop', plane(w - 0.7, 2.5, shut ? 0.5 : 1.4), M(face - sgn * 0.06, 1.35, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
+      const shut = Math.random() < 0.40;
+      if (shut) {
+        b.add('shutter', plane(w - 0.7, 2.5, 0.5), M(face - sgn * 0.06, 1.35, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
+      } else {
+        const cell = (Math.random() * 3) | 0;
+        const pg = new THREE.PlaneGeometry(w - 0.7, 2.5);
+        const puv = pg.attributes.uv;
+        for (let k = 0; k < puv.count; k++) puv.setXY(k, (cell + puv.getX(k)) / 3, puv.getY(k));
+        b.add('shopatlas', pg, M(face - sgn * 0.06, 1.35, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
+      }
+      // awning over some shops
+      if (Math.random() < 0.45) {
+        const aw = w - 1.0;
+        const ag = new THREE.PlaneGeometry(1.35, aw);
+        const auv = ag.attributes.uv;
+        for (let k = 0; k < auv.count; k++) auv.setXY(k, auv.getX(k) * 2.4, auv.getY(k) * (aw / 0.55));
+        ag.rotateX(-Math.PI / 2);
+        ag.rotateZ(sgn * 0.30);
+        b.add('awning', ag, M(face - sgn * 0.66, 2.68, zc));
+        b.add('metal', box(0.04, 0.04, aw, 0.6), M(face - sgn * 1.28, 2.42, zc));
+      }
       // sign board
       const cell = (Math.random() * SHOPS.length) | 0;
       b.add('sign', signQuad(w - 0.5, 1.0, cell), M(face - sgn * 0.08, 3.05, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
-      // upper floor windows / balconies
-      const nWin = Math.max(2, Math.round(w / 2.4));
+      // real balconies on some floors (depth that the photo cannot give)
       for (let f = 0; f < floors; f++) {
-        const y = gh + 0.9 + f * fh;
-        const balcony = Math.random() < 0.45;
-        if (balcony) {
-          b.add(mat, box(0.9, 0.14, w - 0.9, 1.6), M(face - sgn * 0.45, y - 0.5, zc));
-          for (let r = 0; r < 3; r++) b.add('metal', box(0.05, 0.9, w - 1.0, 0.6), M(face - sgn * (0.88 - r * 0.28), y - 0.05, zc));
-          b.add('metal', box(0.9, 0.05, 0.05), M(face - sgn * 0.45, y + 0.4, zc - (w - 0.9) / 2));
-        }
-        for (let i = 0; i < nWin; i++) {
-          const wz = zc - (w - 1.2) / 2 + (i + 0.5) * ((w - 1.2) / nWin);
-          b.add('dark', plane(1.05, 1.25, 1), M(face - sgn * 0.05, y, wz, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
-          b.add(mat, box(0.10, 1.42, 1.22, 1.6), M(face + sgn * 0.02, y, wz));
-          if (Math.random() < 0.5) b.add('metal', plane(1.0, 0.06, 1), M(face - sgn * 0.12, y + 0.5, wz, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
-          if (Math.random() < 0.35) { // AC unit
-            b.add('metal', box(0.42, 0.32, 0.55, 0.6), M(face - sgn * 0.28, y - 0.62, wz + 0.5));
-          }
-        }
+        if (Math.random() > 0.34) continue;
+        const y = gh + 0.55 + f * fh;
+        b.add(mat, box(0.95, 0.13, w - 1.1, 1.6), M(face - sgn * 0.48, y, zc));
+        for (let r = 0; r < 3; r++) b.add('metal', box(0.05, 0.92, w - 1.2, 0.6), M(face - sgn * (0.92 - r * 0.30), y + 0.50, zc));
+        b.add('metal', box(0.95, 0.06, 0.05), M(face - sgn * 0.48, y + 0.95, zc - (w - 1.1) / 2));
+        b.add('metal', box(0.95, 0.06, 0.05), M(face - sgn * 0.48, y + 0.95, zc + (w - 1.1) / 2));
       }
       // roof clutter: tank, dish, rebar
       if (Math.random() < 0.7) b.add('metal', new THREE.CylinderGeometry(0.35, 0.35, 0.75, 8), M(face + sgn * 1.4, h + 0.85, zc + rnd(-1.5, 1.5)));
@@ -630,6 +647,8 @@ class Rider {
     const hand = this.h.bones['Bip01 R Hand'];
     if (hand) { hand.add(this.note); this.note.position.set(0.06, 0, 0); this.note.rotation.set(Math.PI / 2, 0, 0); }
     this.fare = 10;
+    this.dodger = false;
+    this.dodgerFired = false;
   }
   place(x, z, face) { this.group.position.set(x, 0, z); this.group.rotation.y = face; }
   walkTo(pts) { this.path = pts.slice(); }
@@ -644,7 +663,19 @@ class Rider {
           this.path.shift();
           if (!this.path.length) {
             if (this.state === 'toSeat') { this.state = 'sit'; this.takeSeat(); }
-            else if (this.state === 'walk') { this.state = 'pay'; this.note.visible = true; this.group.rotation.y = -Math.PI * 0.45; }
+            else if (this.state === 'walk') {
+              if (this.dodger) {
+                this.state = 'toSeat';
+                const seat = freeSeat();
+                this.seat = seat;
+                if (seat >= 0) {
+                  const s2 = SEATS[seat];
+                  this.walkTo([{ x: 0.58, z: s2.z + 0.30 }, { x: s2.x + 0.10, z: s2.z + 0.10 }, { x: s2.x, z: s2.z }]);
+                } else this.dead = true;
+              } else {
+                this.state = 'pay'; this.note.visible = true; this.group.rotation.y = -Math.PI * 0.45;
+              }
+            }
             else if (this.state === 'leave') { this.dead = true; }
           }
         } else {
@@ -733,16 +764,16 @@ const Audio1 = {
 };
 
 // ---------------------------------------------------------------- game state
-const STOPS = [
-  { name: 'سيدي جابر', d: 0 },
-  { name: 'سبورتنج', d: 132 },
-  { name: 'كليوباترا', d: 264 },
-  { name: 'محطة الرمل', d: 396 }
+const LINES = [
+  { name: 'سيدي جابر — محطة الرمل', stops: [{ name: 'سيدي جابر', d: 0 }, { name: 'سبورتنج', d: 132 }, { name: 'كليوباترا', d: 264 }, { name: 'محطة الرمل', d: 396 }] },
+  { name: 'محطة مصر — سيدي جابر', stops: [{ name: 'محطة مصر', d: 0 }, { name: 'المنشية', d: 150 }, { name: 'العطارين', d: 300 }, { name: 'محطة الرمل', d: 460 }, { name: 'لوران', d: 620 }, { name: 'سيدي جابر', d: 780 }] }
 ];
+let STOPS = LINES[0].stops;
 const G = {
   mode: 'stop', stop: 0, dist: 0, v: 0, money: 0, fare: 10,
   camYaw: -0.60, camPitch: -0.09, dragging: false, px: 0, py: 0,
-  wait: 0, called: false, boarding: 0, event: null, done: false, t: 0, look: -0.60, lastDrag: -9
+  wait: 0, called: false, boarding: 0, event: null, done: false, t: 0, look: -0.60, lastDrag: -9,
+  line: 0, tripMoney: 0, dayMoney: 0, dayTrips: 0, events: []
 };
 
 const ui = {
@@ -771,12 +802,15 @@ function spawnRiders(n) {
   for (let i = 0; i < n; i++) {
     const model = pick(PEOPLE);
     const r = new Rider(model);
+    r.dodger = Math.random() < 0.34 && !G.dodgerQueued;
+    if (r.dodger) G.dodgerQueued = true;
     const dz = rnd(-1.6, 1.6);
     const doorZ = (CAB.doorZ0 + CAB.doorZ1) / 2 + dz;
     r.place(4.3 + i * 0.6, doorZ, Math.PI);
     r.walkTo([
       { x: 2.6, z: doorZ }, { x: 1.45, z: doorZ + 0.1 }, { x: 1.00, z: doorZ },
-      { x: 0.62, z: doorZ - 0.1 }, { x: 0.58, z: 0.30 }, { x: PAY_SPOT.x, z: PAY_SPOT.z + i * 0.44 }
+      { x: 0.62, z: doorZ - 0.1 }, { x: 0.58, z: 0.30 },
+      r.dodger ? { x: 0.58, z: 0.42 } : { x: PAY_SPOT.x, z: PAY_SPOT.z + i * 0.44 }
     ]);
     people.push(r);
     G.boarding++;
@@ -824,15 +858,25 @@ function depart() {
 }
 
 // ---------------------------------------------------------------- incidents
-const EVENTS = [{ at: 74, kind: 'fare', done: false }, { at: 306, kind: 'exit', done: false }];
+function planEvents() {
+  const end = STOPS[STOPS.length - 1].d;
+  const kinds = ['fare', 'exit', 'checkpoint', 'dodger'];
+  const picks = [];
+  const n = 3;
+  for (let i = 0; i < n; i++) {
+    const at = end * (0.22 + i * 0.27) + rnd(-15, 15);
+    picks.push({ at, kind: kinds[(Math.random() * kinds.length) | 0], done: false });
+  }
+  G.events = picks;
+}
 function seated() { return people.filter(p => p.state === 'sit'); }
 
-function fireEvent(ev) {
+function fireEvent(ev, forced) {
   const pool = seated();
-  if (!pool.length) { ev.done = true; return; }
-  const r = pool[(Math.random() * pool.length) | 0];
+  if (!pool.length && ev.kind !== 'checkpoint' && !forced) { ev.done = true; return; }
+  const r = forced || (pool.length ? pool[(Math.random() * pool.length) | 0] : null);
   ev.done = true;
-  if (ev.kind === 'fare') {
+  if (ev.kind === 'fare' && r) {
     G.event = { kind: 'fare', rider: r };
     say('أنا معايا خمسة بس يا أسطى… الأجرة خمسة ولا إيه؟', 'راكب');
     setBtns('خد الخمسة', () => {
@@ -845,6 +889,37 @@ function fireEvent(ev) {
       say('خد عشرة… بس بلاش تزعّق.', 'راكب');
       ui.money.classList.remove('flash'); void ui.money.offsetWidth; ui.money.classList.add('flash');
       updateHud(); endEvent();
+    }, false, false);
+  } else if (ev.kind === 'checkpoint') {
+    G.event = { kind: 'checkpoint' };
+    G.v = Math.min(G.v, 6);
+    say('كمين قدام… عسكري بيشاور لك.', '');
+    setBtns('اقف له', () => {
+      G.forceStop = true;
+      G.money = Math.max(0, G.money - 5);
+      say('خمسة جنيه ومشينا.', '');
+      updateHud();
+      setTimeout(() => { G.event = null; G.forceStop = false; if (G.mode === 'drive') setBtns('كلاكس', () => Audio1.horn(), 'كمّل', depart, false, false); }, 2200);
+    }, 'كمّل وانت محترم', () => {
+      if (Math.random() < 0.4) {
+        G.money = Math.max(0, G.money - 15);
+        say('لحقك… غرامة ١٥ جنيه.', '');
+        updateHud();
+      } else {
+        say('عدّينا. مفيش حاجة.', '');
+      }
+      endEvent();
+    }, false, false);
+  } else if (ev.kind === 'dodger' && r) {
+    G.event = { kind: 'dodger', rider: r };
+    say('الراكب ده قعد من غير ما يدفع.', '');
+    setBtns('روح له وخد الأجرة', () => {
+      G.money += 10;
+      say('دفع وهو مكسوف.', '');
+      updateHud(); endEvent();
+    }, 'سامحه', () => {
+      say('سيبه، ربنا يكرمك.', '');
+      endEvent();
     }, false, false);
   } else {
     G.event = { kind: 'exit', rider: r };
@@ -883,8 +958,33 @@ function arrive() {
 }
 function finish() {
   G.done = true;
+  const trip = G.money - G.tripStart;
+  G.dayTrips++;
+  const last = G.line >= LINES.length - 1;
   $('#end').style.display = 'flex';
-  $('#endTxt').textContent = 'جمعت ' + G.money + ' جنيه في ' + (G.stop + 1) + ' وقفات.';
+  $('#end h2').textContent = last ? 'خلص اليوم' : 'خلص المشوار';
+  $('#endTxt').innerHTML = 'المشوار ده: <b>' + trip + '</b> جنيه<br>النهارده كله: <b>' + G.money + '</b> جنيه في ' + G.dayTrips + ' مشوار';
+  const btn = $('#again');
+  btn.textContent = last ? 'من الأول' : 'الخط التاني';
+  btn.onclick = last ? () => location.reload() : () => startLine(G.line + 1);
+}
+
+function startLine(i) {
+  G.line = i;
+  STOPS = LINES[i].stops;
+  G.stop = 0; G.dist = 0; G.v = 0; G.mode = 'stop'; G.done = false;
+  G.event = null; G.called = false; G.boarding = 0; G.dodgerQueued = false;
+  G.forceStop = false;
+  G.tripStart = G.money;
+  for (const r of people) van.remove(r.group);
+  people.length = 0;
+  seatUsed.fill(false);
+  planEvents();
+  $('#end').style.display = 'none';
+  updateHud();
+  setBtns('نادي على الوقفة', callOut, 'كمّل', depart, false, false);
+  say('خط ' + LINES[i].name + ' — ' + STOPS.length + ' وقفات', '');
+  G.look = -0.60; G.lastDrag = -9;
 }
 
 // ---------------------------------------------------------------- input
@@ -925,7 +1025,7 @@ function tick(now) {
       G.v = remain < brake ? Math.max(0.9, G.v - 3.1 * dt) : Math.min(9.6, G.v + 1.75 * dt);
       G.dist += G.v * dt;
       if (G.dist >= stopD - 0.06) { G.dist = stopD; arrive(); }
-      for (const ev of EVENTS) if (!ev.done && G.dist > ev.at) fireEvent(ev);
+      for (const ev of G.events) if (!ev.done && G.dist > ev.at) fireEvent(ev);
     }
     Audio1.engine(G.v / 9.6);
   } else {
@@ -939,6 +1039,11 @@ function tick(now) {
     blocks[i].position.z = z;
   }
 
+  // a fare-dodger just sat down
+  if (!G.event && G.mode === 'drive') {
+    const d = people.find(r => r.dodger && r.state === 'sit' && !r.dodgerFired);
+    if (d) { d.dodgerFired = true; fireEvent({ kind: 'dodger', done: false }, d); }
+  }
   // riders
   for (let i = people.length - 1; i >= 0; i--) {
     const r = people[i];
@@ -1000,9 +1105,11 @@ async function boot() {
   await Promise.all(PEOPLE.map(n => new Promise(res => {
     gltfLoader.load('assets/people/' + n + '.glb', g => { humanSrc[n] = g; bump(8); res(); }, undefined, () => { bump(8); res(); });
   })));
+  G.tripStart = 0;
+  planEvents();
   updateHud();
   setBtns('نادي على الوقفة', callOut, 'كمّل', depart, false, false);
-  say('وقفة سيدي جابر. نادي على الناس.', '');
+  say('خط ' + LINES[0].name + ' — نادي على الناس.', '');
   $('#load').classList.add('hide');
   if (location.search.indexOf('demo') >= 0) setTimeout(() => callOut(), 600);
   const cm = location.search.match(/cam=([-\d.,]+)/);
