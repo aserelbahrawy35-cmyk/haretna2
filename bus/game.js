@@ -52,12 +52,12 @@ try { const q = localStorage.getItem('busQ'); if (q && QUALITY[q]) QNAME = q; } 
 function applyQuality(n) {
   const q = QUALITY[n] || QUALITY.med;
   QNAME = QUALITY[n] ? n : 'med';
-  renderer.setPixelRatio(clamp(window.devicePixelRatio || 1, 1, 2) * q.pr);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5) * q.pr);
   if (scene.fog) { scene.fog.near = q.fog[0]; scene.fog.far = q.fog[1]; }
   try { localStorage.setItem('busQ', QNAME); } catch (e) {}
   document.querySelectorAll('#qual button').forEach(b => b.classList.toggle('on', b.dataset.q === QNAME));
 }
-renderer.setPixelRatio(clamp(window.devicePixelRatio || 1, 1, 2) * 0.68);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5) * 0.68);
 document.querySelectorAll('#qual button').forEach(b => {
   b.addEventListener('click', () => applyQuality(b.dataset.q));
 });
@@ -140,6 +140,33 @@ function loadTex() {
       TEX[n] = t; res();
     }, undefined, () => res());
   })));
+}
+
+// ---------------------------------------------------------------- texture budget
+// one pass over every material map: anything bigger than maxSize is redrawn at maxSize
+function shrinkTextures(maxSize) {
+  const seen = new Set();
+  const shrink = (tex) => {
+    if (!tex || !tex.image || seen.has(tex.uuid)) return;
+    seen.add(tex.uuid);
+    const im = tex.image, w = im.width || 0, h = im.height || 0;
+    if (!w || !h || Math.max(w, h) <= maxSize) return;
+    const k = maxSize / Math.max(w, h);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k));
+    c.height = Math.max(1, Math.round(h * k));
+    const x = c.getContext('2d');
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(im, 0, 0, c.width, c.height);
+    tex.image = c;
+    tex.needsUpdate = true;
+  };
+  scene.traverse(o => {
+    const mm = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+    for (const m of mm) if (m) { shrink(m.map); shrink(m.emissiveMap); }
+  });
+  for (const k in TEX) shrink(TEX[k]);
+  shrink(atlasTex); shrink(posterTex); shrink(SKY.tex);
 }
 
 // ---------------------------------------------------------------- geometry helpers
@@ -287,20 +314,101 @@ function plane(w, h, tile = 1, ru = 1, rv = 1) {
   return g;
 }
 // merge many geometries into one mesh per material
+// ---- one texture atlas for every street surface: one draw call per block instead of ~13
+const ATLAS_CELLS = 4, ATLAS_SIZE = 2048;
+const ATLAS_IDX = {};
+const ATLAS_NAMES = ['paving', 'plaster', 'facade1', 'facade2', 'facade3',
+  'facade4', 'facade5', 'facade6', 'shutter', 'carton', 'wood', 'brick', 'metal', 'floor', 'body'];
+let streetAtlasTex = null;
+function makeStreetAtlas() {
+  const S = ATLAS_SIZE, cell = S / ATLAS_CELLS;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const x = cv.getContext('2d');
+  x.fillStyle = '#8a8377'; x.fillRect(0, 0, S, S);
+  ATLAS_NAMES.forEach((n, i) => {
+    const col = i % ATLAS_CELLS, row = (i / ATLAS_CELLS) | 0;
+    ATLAS_IDX[n] = [col, row];
+    const img = TEX[n] && TEX[n].image;
+    if (!img) return;
+    const cx = col * cell, cy = (ATLAS_CELLS - 1 - row) * cell;   // canvas y grows down, UV v grows up
+    x.save(); x.beginPath(); x.rect(cx, cy, cell, cell); x.clip();
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) x.drawImage(img, cx + dx * cell, cy + dy * cell, cell, cell);
+    x.restore();
+  });
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  streetAtlasTex = t;
+  MATS.streetAtlas = new THREE.MeshBasicMaterial({ map: t, vertexColors: true });
+  // asphalt stays out of the atlas: its own texture with its own repeat (no cell wrapping)
+  if (TEX.asphalt && TEX.asphalt.image) {
+    if (!MATS.asphalt) MATS.asphalt = new THREE.MeshBasicMaterial({ vertexColors: true });
+    MATS.asphalt.map = TEX.asphalt;
+    MATS.asphalt.needsUpdate = true;
+  }
+}
+
+function mergeGeosC(list) {
+  let vc = 0, ic = 0;
+  for (const g of list) { vc += g.attributes.position.count; ic += g.index ? g.index.count : g.attributes.position.count; }
+  const pos = new Float32Array(vc * 3), nor = new Float32Array(vc * 3), uv = new Float32Array(vc * 2), col = new Float32Array(vc * 3);
+  const idx = vc > 65535 ? new Uint32Array(ic) : new Uint16Array(ic);
+  let vo = 0, io = 0;
+  for (const g of list) {
+    const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv, c = g.attributes.color;
+    pos.set(p.array.subarray(0, p.count * 3), vo * 3);
+    if (n) nor.set(n.array.subarray(0, n.count * 3), vo * 3);
+    if (u) uv.set(u.array.subarray(0, u.count * 2), vo * 2);
+    if (c) col.set(c.array.subarray(0, c.count * 3), vo * 3);
+    else col.fill(1, vo * 3, vo * 3 + p.count * 3);
+    if (g.index) { const gi = g.index.array; for (let i = 0; i < gi.length; i++) idx[io + i] = gi[i] + vo; io += gi.length; }
+    else { for (let i = 0; i < p.count; i++) idx[io + i] = i + vo; io += p.count; }
+    vo += p.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  return out;
+}
+
 function Batcher() {
   const groups = new Map();
   return {
     add(matName, geo, mtx) {
       if (mtx) geo.applyMatrix4(mtx);
+      const ai = ATLAS_IDX[matName];
+      if (ai && streetAtlasTex && geo.attributes.uv) {
+        const uv = geo.attributes.uv, cell = 1 / ATLAS_CELLS, pad = 2 / ATLAS_SIZE;
+        for (let i = 0; i < uv.count; i++) {
+          const u = uv.getX(i), v = uv.getY(i);
+          uv.setXY(i, ai[0] * cell + pad + (u - Math.floor(u)) * (cell - 2 * pad),
+                      ai[1] * cell + pad + (v - Math.floor(v)) * (cell - 2 * pad));
+        }
+        uv.needsUpdate = true;
+      }
       if (!groups.has(matName)) groups.set(matName, []);
       groups.get(matName).push(geo);
       return this;
     },
     build(parent, bakeFn) {
+      const atlasParts = [];
       for (const [name, list] of groups) {
         const merged = mergeGeos(list);
         if (bakeFn) bakeFn(merged, name);
+        if (ATLAS_IDX[name] && streetAtlasTex && MATS.streetAtlas) { atlasParts.push(merged); continue; }
         const mesh = new THREE.Mesh(merged, MATS[name]);
+        mesh.matrixAutoUpdate = false;
+        parent.add(mesh);
+      }
+      if (atlasParts.length) {
+        const mesh = new THREE.Mesh(mergeGeosC(atlasParts), MATS.streetAtlas);
         mesh.matrixAutoUpdate = false;
         parent.add(mesh);
       }
@@ -410,15 +518,30 @@ function buildDriverBody() {
   loadFist(() => attachFists(D));
 }
 let FIST_SRC = null, FIST_MAT = null;
-const ARM_MAT = new THREE.MeshLambertMaterial({ color: 0xd0a68c });
+const ARM_MAT = new THREE.MeshLambertMaterial({ color: 0xd8ab90 });
 function loadFist(cb) {
   if (FIST_SRC) { cb(); return; }
   new GLTFLoader().load('assets/hands/fist.glb', g => {
     FIST_SRC = g.scene;
     FIST_SRC.traverse(o => {
       if (!o.isMesh) return;
+      if (o.geometry) {
+        o.geometry = clusterPerson(o.geometry, 0.023);
+        // baked shading so the fingers still read after decimation
+        const g2 = o.geometry, pos = g2.attributes.position;
+        g2.computeBoundingBox();
+        const bb = g2.boundingBox, hh = Math.max(0.001, bb.max.y - bb.min.y);
+        const col = new Float32Array(pos.count * 3);
+        for (let i = 0; i < pos.count; i++) {
+          const t = (pos.getY(i) - bb.min.y) / hh;
+          const d = Math.hypot(pos.getX(i), pos.getZ(i));
+          const f = 0.62 + 0.30 * t + 0.16 * clamp(1 - d * 0.9, 0, 1);
+          col[i * 3] = f; col[i * 3 + 1] = f * 0.985; col[i * 3 + 2] = f * 0.96;
+        }
+        g2.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      }
       const src = o.material || {};
-      FIST_MAT = new THREE.MeshLambertMaterial({ map: src.map || null, color: 0xf2cdb6, side: THREE.DoubleSide });
+      FIST_MAT = new THREE.MeshPhongMaterial({ color: 0xc79a7e, vertexColors: true, shininess: 9, specular: 0x1d120c, side: THREE.DoubleSide });
     });
     cb();
   }, undefined, () => {});
@@ -587,6 +710,31 @@ function mergeCabin(root) {
   return mesh;
 }
 
+function cullThin(obj, test, maxH) {
+  const g = obj.geometry, pos = g.attributes.position, idx = g.index;
+  const n = idx ? idx.count : pos.count, out = [];
+  const A = new V3(), B = new V3(), C = new V3();
+  for (let i = 0; i < n; i += 3) {
+    const a = idx ? idx.getX(i) : i, b = idx ? idx.getX(i + 1) : i + 1, c = idx ? idx.getX(i + 2) : i + 2;
+    A.fromBufferAttribute(pos, a).applyMatrix4(obj.matrixWorld);
+    B.fromBufferAttribute(pos, b).applyMatrix4(obj.matrixWorld);
+    C.fromBufferAttribute(pos, c).applyMatrix4(obj.matrixWorld);
+    if (test((A.x + B.x + C.x) / 3, (A.y + B.y + C.y) / 3, (A.z + B.z + C.z) / 3)) {
+      const long = Math.max(A.distanceTo(B), B.distanceTo(C), C.distanceTo(A));
+      const area = Math.abs(new V3().subVectors(B, A).cross(new V3().subVectors(C, A)).length()) * 0.5;
+      if (long > 1e-6 && (2 * area / long) < maxH) continue;   // needle-thin: a sliver, not frame
+    }
+    out.push(a, b, c);
+  }
+  const ng = new THREE.BufferGeometry();
+  ng.setAttribute('position', pos);
+  if (g.attributes.normal) ng.setAttribute('normal', g.attributes.normal);
+  if (g.attributes.uv) ng.setAttribute('uv', g.attributes.uv);
+  ng.setIndex(out);
+  obj.geometry = ng;
+  return n / 3 - out.length / 3;
+}
+
 function cullTris(obj, test) {
   const g = obj.geometry, pos = g.attributes.position, idx = g.index;
   const n = idx ? idx.count : pos.count;
@@ -655,6 +803,8 @@ function loadCabinModel() {
     cullTris(merged, (x, y, z) => z < -0.30 && y > 0.52 && y < 1.36 && x > -1.02 && x < 0.95);
     // stray sliver across the driver's door glass (reads as a black crack in the frame)
     cullTris(merged, (x, y, z) => x < -0.68 && y > 1.30 && y < 1.95 && z > -1.25 && z < -0.10);
+    // same sliver, passenger side: needle-thin faces only, so the frame stays
+    cullThin(merged, (x, y, z) => x > 0.58 && y > 1.22 && y < 2.05 && z > -1.35 && z < -0.02, 0.009);
   }, undefined, () => {});
 }
 
@@ -2598,6 +2748,8 @@ function endEvent() {
   G.event = null;
   G.forceStop = false;
   if (G.mode === 'drive') setBtns('كلاكس', () => Audio1.horn(), 'كمّل', depart, false, false);
+  else if (G.mode === 'stop' && G.stop >= STOPS.length - 1) setBtns('خلص المشوار', () => finish(), 'كمّل', () => finish(), false, false);
+  else if (G.mode === 'stop') setBtns('نادي على الوقفة', callOut, 'كمّل', depart, false, false);
 }
 
 function arrive() {
@@ -2803,7 +2955,8 @@ function tick(now) {
     const inf = renderer.info.render;
     ui.foot.textContent = 'مثلثات ' + inf.triangles.toLocaleString('en') + ' · دراو ' + inf.calls + ' · ' + fpsShown + ' ف/ث';
   }
-  window.__dbg9 = { scene, camera, THREE, G };
+  window.__dbg9 = { scene, camera, THREE, G, MATS, TEX, Audio1, people, Voice };
+  shrinkTextures(1024);
   requestAnimationFrame(tick);
 }
 
@@ -2819,6 +2972,7 @@ async function boot() {
   await loadSky();
   await loadTex(); bump(30);
   makeMats();
+  makeStreetAtlas();
   MATS.sign = new THREE.MeshBasicMaterial({ map: atlasTex, vertexColors: true });
   loadCabinModel();
   buildCabin(); bump(15);
