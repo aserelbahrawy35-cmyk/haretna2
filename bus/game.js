@@ -7,6 +7,7 @@ const $ = (s) => document.querySelector(s);
 const V3 = THREE.Vector3, Q = THREE.Quaternion;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
+const SEED = new URLSearchParams(location.search).get('seed');
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[(Math.random() * a.length) | 0];
 let _modelQ = [];
@@ -61,19 +62,41 @@ document.querySelectorAll('#qual button').forEach(b => {
   b.addEventListener('click', () => applyQuality(b.dataset.q));
 });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.setClearColor(0xb7c1c7, 1);
+renderer.setClearColor(0xdcc6a6, 1);
 renderer.toneMapping = THREE.NoToneMapping;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xb7c1c7, 45, 145);
+scene.fog = new THREE.Fog(0xdcc6a6, 45, 145);
 const SKY = { tex: null, ready: false };
+// warm late-afternoon sky: deep blue overhead, dusty gold at the horizon
+function skyGradient() {
+  const c = document.createElement('canvas');
+  c.width = 16; c.height = 512;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0.00, '#2b6aa4');
+  g.addColorStop(0.22, '#4b86bb');
+  g.addColorStop(0.40, '#88aecb');
+  g.addColorStop(0.50, '#c3c8c4');
+  g.addColorStop(0.545, '#f0d3a6');
+  g.addColorStop(0.60, '#e2c096');
+  g.addColorStop(0.78, '#b9a487');
+  g.addColorStop(1.00, '#8e8272');
+  x.fillStyle = g; x.fillRect(0, 0, 16, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.minFilter = THREE.LinearFilter;
+  t.generateMipmaps = false;
+  return t;
+}
 function loadSky() {
   return new Promise(res => {
     new HDRLoader().load('assets/sky/noon_1k.hdr', t => {
       t.mapping = THREE.EquirectangularReflectionMapping;
       SKY.tex = t;
       SKY.ready = true;
-      scene.background = t;
+      scene.background = skyGradient();
       scene.backgroundIntensity = 1.0;
       const pm = new THREE.PMREMGenerator(renderer);
       pm.compileEquirectangularShader();
@@ -182,6 +205,7 @@ function makeMats() {
   MATS.glass = new THREE.MeshBasicMaterial({ color: 0x9fb3c0, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
   MATS.sign = new THREE.MeshBasicMaterial({ map: null, vertexColors: true, transparent: false });
   MATS.dark = new THREE.MeshBasicMaterial({ color: 0x14181c, vertexColors: true });
+  MATS.road = new THREE.MeshBasicMaterial({ map: TEX.asphalt, color: 0xa2a29b, vertexColors: true });
   MATS.fabricR = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x9c3232, vertexColors: true });
   MATS.fabricB = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x2f4f7c, vertexColors: true });
   MATS.seatA = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x8d8878, vertexColors: true });
@@ -410,12 +434,19 @@ function mergeGeos(list) {
   return out;
 }
 
-// bake a simple directional + ambient + height term into vertex colours
+// bake a warm directional + cool ambient + height term into vertex colours
 const _n = new V3(), _c = new THREE.Color();
+const LIT_C = [1.10, 1.02, 0.90];     // surfaces facing the afternoon sun
+const SHD_C = [0.90, 0.97, 1.09];     // surfaces in shade: cool blue
+function hash3(x, y, z) {
+  const v = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
+  return v - Math.floor(v);
+}
 function bakeInto(geo, key1, k1, key2, k2, amb, opts = {}) {
   const p = geo.attributes.position, n = geo.attributes.normal;
   const col = new Float32Array(p.count * 3);
   const minY = opts.minY ?? -1, maxY = opts.maxY ?? 3;
+  const jit = opts.jitter || 0, gs = opts.groundShade, neutral = !!opts.neutral;
   for (let i = 0; i < p.count; i++) {
     _n.set(n.getX(i), n.getY(i), n.getZ(i)).normalize();
     let l = amb;
@@ -424,8 +455,16 @@ function bakeInto(geo, key1, k1, key2, k2, amb, opts = {}) {
     const y = p.getY(i);
     const hf = opts.heightGain ? clamp((y - minY) / (maxY - minY), 0, 1) * opts.heightGain : 0;
     l = l * (1 - (opts.heightGain ? 0.35 : 0)) + hf * 0.35 + (opts.heightGain ? 0 : 0);
+    if (jit) l *= 1 + (hash3(p.getX(i), p.getY(i), p.getZ(i)) - 0.5) * 2 * jit;
+    if (gs) {                                        // the buildings on the sun side throw their shadow over the road
+      const t = clamp((p.getX(i) - gs.x0) / (gs.x1 - gs.x0), 0, 1);
+      l *= gs.min + (1 - gs.min) * t;
+    }
     l = clamp(l, opts.floorL ?? 0.42, 1.22);
-    col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = l;
+    const t = neutral ? 1 : clamp((l - 0.46) / 0.62, 0, 1);
+    col[i * 3]     = l * (SHD_C[0] + (LIT_C[0] - SHD_C[0]) * t);
+    col[i * 3 + 1] = l * (SHD_C[1] + (LIT_C[1] - SHD_C[1]) * t);
+    col[i * 3 + 2] = l * (SHD_C[2] + (LIT_C[2] - SHD_C[2]) * t);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return geo;
@@ -665,11 +704,11 @@ function buildDriver() {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.19, 0.125), new THREE.MeshBasicMaterial({ map: tex }));
-  scr.position.set(-0.02, 1.235, -1.175);
+  scr.position.set(0.155, 1.196, -1.150);
   scr.rotation.set(-0.16, 0.10, 0);
   van.add(scr);
   const bez = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.15, 0.02), rubber);
-  bez.position.set(-0.02, 1.235, -1.19);
+  bez.position.set(0.155, 1.196, -1.166);
   bez.rotation.set(-0.16, 0.10, 0);
   van.add(bez);
   CAMSCREEN = scr;
@@ -822,6 +861,34 @@ function buildCabin() {
     b.add('dark', new THREE.CylinderGeometry(0.055, 0.055, 0.045, 10), M(wx, wy, wz, 0, tilt + Math.PI / 2, 0));
     b.add('dark', new THREE.CylinderGeometry(0.035, 0.045, 0.26, 8), M(wx, wy - 0.09, wz - 0.10, 0, tilt - 0.5, 0));
   }
+
+  // ---- left front door: full inner card so no flat body panel shows from the driver's seat
+  {
+    const dx = -0.772;
+    b.add('dash', box(0.055, 0.95, 1.10, 0.55), M(dx, 0.965, -0.59));            // card
+    b.add('seatA', box(0.02, 0.34, 0.46, 0.4), M(dx + 0.036, 1.13, -0.62));      // cloth insert
+    b.add('dark', box(0.065, 0.05, 1.10, 0.5), M(dx + 0.004, 1.425, -0.59));     // window sill rail
+    b.add('dash', box(0.075, 0.055, 0.44, 0.5), M(dx + 0.012, 1.055, -0.60));    // armrest
+    b.add('dark', box(0.045, 0.13, 0.34, 0.5), M(dx + 0.008, 0.845, -0.58));     // pocket
+    b.add('metal', box(0.028, 0.032, 0.17, 0.4), M(dx + 0.030, 1.285, -0.72));   // inside handle
+    b.add('metal', new THREE.CylinderGeometry(0.022, 0.022, 0.03, 8), M(dx + 0.030, 1.045, -0.30, 0, 0, Math.PI / 2)); // window crank
+    b.add('dark', box(0.02, 0.012, 0.30, 0.4), M(dx + 0.028, 1.16, -0.60));      // trim line
+    // dash top pad + trim so the dash reads as a moulded part, not a black shape
+    b.add('dash', box(1.60, 0.055, 0.34, 0.6), M(-0.03, 1.115, -1.19, 0, -0.10, 0));
+    b.add('dark', box(1.58, 0.030, 0.05, 0.4), M(-0.03, 1.075, -1.345, 0, -0.10, 0));
+    b.add('metal', box(1.30, 0.014, 0.014, 0.3), M(-0.03, 1.140, -1.055));       // chrome edge under the screen
+    for (const vx of [-0.60, 0.34]) b.add('dark', box(0.15, 0.045, 0.02, 0.4), M(vx, 1.125, -1.345));
+    b.add('dark', box(0.26, 0.05, 0.10, 0.4), M(0.36, 1.145, -1.10));            // coin tray
+    b.add('dark', box(0.035, 0.10, 0.035, 0.3), M(0.155, 1.115, -1.155));         // mount for the screen
+  }
+  // ---- cabin details: rear-view mirror, sun visor, keys in the ignition, rear curtain
+  b.add('dark', box(0.018, 0.12, 0.018, 0.3), M(-0.34, 1.06, -1.00, 0.25));      // ignition barrel
+  b.add('metal', box(0.028, 0.15, 0.014, 0.2), M(-0.335, 0.97, -1.01, 0.25));    // key
+  b.add('dark', box(0.075, 0.10, 0.018, 0.2), M(-0.33, 0.88, -1.02, 0.25));      // fob
+  b.add('metal', new THREE.CylinderGeometry(0.012, 0.012, 0.10, 6), M(-0.335, 0.93, -1.01, 0, 0.4)); // keyring
+  for (let i = 0; i < 6; i++)                                                     // curtain on the rear window
+    b.add('fabricR', box(0.19, 0.60, 0.014, 0.4), M(-0.50 + i * 0.20, 1.70, 2.98, 0, 0.02 * (i % 2 ? 1 : -1)));
+  b.add('metal', box(0.62, 0.02, 0.02, 0.4), M(-0.5, 2.01, 2.97));                // its rail
 
   // ---- seats: steel frame, foam cushion, patterned fabric, backrest (rows of 2 + 1)
   const ROWS = [0.98, 1.52, 2.06, 2.60];
@@ -1050,12 +1117,15 @@ function makeAtlas() {
   atlasTex = t;
   return t;
 }
-function signQuad(w, h, cell) {
+function signQuad(w, h, cell, flip) {
   const g = new THREE.PlaneGeometry(w, h);
   const uv = g.attributes.uv;
   const cu = 1 / ATLAS_COLS, cvv = 1 / ATLAS_ROWS;
   const u0 = (cell % ATLAS_COLS) * cu, v0 = 1 - (Math.floor(cell / ATLAS_COLS) + 1) * cvv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * cu, v0 + uv.getY(i) * cvv);
+  for (let i = 0; i < uv.count; i++) {
+    const u = flip ? 1 - uv.getX(i) : uv.getX(i);   // a plane turned +90° reads the atlas backwards
+    uv.setXY(i, u0 + u * cu, v0 + uv.getY(i) * cvv);
+  }
   return g;
 }
 
@@ -1067,41 +1137,91 @@ const blocks = [];
 let streetDist = 0;
 
 // ---------------------------------------------------------------- vehicles (procedural, flat-shaded)
-function vehParts(kind) {
+const VPAINT = [0x8f2f2f, 0x2f4f7c, 0xd9d3c6, 0x3b6b4a, 0xb8a06a, 0x6d6f74, 0x8a4b2a, 0x2f6f8f];
+function vehParts(kind, tone) {
   const P = [];
+  const paint = VPAINT[(tone === undefined ? 0 : tone) % VPAINT.length];
   const add = (mat, col, g, dx, dy, dz, ry = 0, rx = 0, rz = 0) => {
     const m = new THREE.Matrix4().compose(new V3(dx, dy, dz), new Q().setFromEuler(new THREE.Euler(rx, ry, rz)), new V3(1, 1, 1));
     P.push({ mat, col, g, m });
   };
-  const wheel = (x, y, z, r, w) => { const g = new THREE.CylinderGeometry(r, r, w, 10); g.rotateZ(Math.PI / 2); add('dark', 0x14161a, g, x, y, z); };
+  const GLASS = 0x2f3a44, TYRE = 0x1b1e22, HUB = 0x8d939a;
+  const wheel = (x, y, z, r, w) => {
+    const g = new THREE.CylinderGeometry(r, r, w, 12); g.rotateZ(Math.PI / 2);
+    add('dark', TYRE, g, x, y, z);
+    const h = new THREE.CylinderGeometry(r * 0.52, r * 0.52, w + 0.012, 10); h.rotateZ(Math.PI / 2);
+    add('metal', HUB, h, x, y, z);
+  };
   if (kind === 'tuk') {
-    add('body', 0x2f6f8f, box(0.92, 0.52, 1.55, 0.5), 0, 0.56, 0.05);
+    add('body', paint, box(0.92, 0.52, 1.55, 0.5), 0, 0.56, 0.05);
     add('awning', 0xd8d2c4, box(1.02, 0.05, 1.62, 0.5), 0, 1.40, 0.05);
     add('metal', 0x9aa0a6, box(0.94, 0.44, 0.05, 0.5), 0, 1.12, 0.80);
     add('metal', 0x9aa0a6, box(0.05, 0.44, 1.45, 0.5), -0.47, 1.12, 0.05);
     add('metal', 0x9aa0a6, box(0.05, 0.44, 1.45, 0.5), 0.47, 1.12, 0.05);
-    add('body', 0x2f6f8f, box(0.86, 0.58, 0.34, 0.5), 0, 0.94, -0.66);
-    add('glass', 0x9fb3c0, new THREE.PlaneGeometry(0.70, 0.42), 0, 1.14, -0.83);
+    add('body', paint, box(0.86, 0.58, 0.34, 0.5), 0, 0.94, -0.66);
+    add('glass', GLASS, new THREE.PlaneGeometry(0.70, 0.42), 0, 1.14, -0.83);
     add('seat', 0x8a4b3a, box(0.72, 0.12, 0.42, 0.5), 0, 0.64, 0.48);
     add('dark', 0x14161a, box(0.10, 0.34, 0.10, 0.5), 0, 0.86, -0.80);
     wheel(0, 0.20, -0.74, 0.20, 0.10);
     wheel(-0.45, 0.22, 0.55, 0.22, 0.12);
     wheel(0.45, 0.22, 0.55, 0.22, 0.12);
   } else if (kind === 'car') {
-    add('body', 0x8f2f2f, box(1.72, 0.46, 3.90, 0.5), 0, 0.62, 0);
-    add('body', 0x8f2f2f, box(1.60, 0.10, 1.90, 0.5), 0, 1.24, 0.10);
-    add('glass', 0x9fb3c0, box(1.56, 0.44, 1.86, 0.5), 0, 1.02, 0.10);
-    add('metal', 0xa8adb3, box(1.74, 0.10, 3.92, 0.5), 0, 0.40, 0);
-    wheel(-0.80, 0.32, -1.28, 0.32, 0.18); wheel(0.80, 0.32, -1.28, 0.32, 0.18);
-    wheel(-0.80, 0.32, 1.28, 0.32, 0.18); wheel(0.80, 0.32, 1.28, 0.32, 0.18);
+    add('body', paint, box(1.70, 0.44, 3.86, 0.5), 0, 0.60, 0);            // lower body
+    add('body', paint, box(1.64, 0.30, 2.00, 0.5), 0, 0.94, 0.06);          // shoulder
+    add('glass', GLASS, box(1.58, 0.34, 1.74, 0.5), 0, 1.10, 0.06);         // greenhouse
+    add('body', paint, box(1.58, 0.09, 1.60, 0.5), 0, 1.28, 0.06);          // roof
+    add('dark', 0x14181c, box(1.72, 0.09, 3.88, 0.5), 0, 0.395, 0);         // rocker
+    add('metal', 0xa8adb3, box(1.74, 0.07, 0.16, 0.5), 0, 0.50, -1.90);     // bumpers
+    add('metal', 0xa8adb3, box(1.74, 0.07, 0.16, 0.5), 0, 0.50, 1.90);
+    for (const s of [-1, 1]) {
+      add('dark', 0x14181c, box(0.02, 0.36, 0.02, 0.4), s * 0.852, 0.76, -0.34);   // door seams
+      add('dark', 0x14181c, box(0.02, 0.36, 0.02, 0.4), s * 0.852, 0.76, 0.92);
+      add('metal', 0xa8adb3, box(0.03, 0.05, 0.15, 0.4), s * 0.858, 0.90, -0.06);  // handles
+      add('bulb', 0xffe9c2, box(0.28, 0.11, 0.03, 0.4), s * 0.60, 0.72, -1.945);   // head lamps
+      add('body', 0x8c2b26, box(0.26, 0.10, 0.03, 0.4), s * 0.62, 0.78, 1.945);    // tail lamps
+    }
+    wheel(-0.79, 0.31, -1.24, 0.31, 0.17); wheel(0.79, 0.31, -1.24, 0.31, 0.17);
+    wheel(-0.79, 0.31, 1.24, 0.31, 0.17); wheel(0.79, 0.31, 1.24, 0.31, 0.17);
+  } else if (kind === 'truck') {
+    add('body', paint, box(1.90, 1.10, 1.90, 0.5), 0, 1.02, -1.35);
+    add('glass', GLASS, box(1.80, 0.50, 0.10, 0.5), 0, 1.42, -2.26);
+    add('glass', GLASS, box(0.06, 0.44, 0.9, 0.5), -0.93, 1.42, -1.35);
+    add('glass', GLASS, box(0.06, 0.44, 0.9, 0.5), 0.93, 1.42, -1.35);
+    add('metal', 0x8b8f95, box(1.94, 0.16, 2.90, 0.6), 0, 0.72, 0.70);
+    for (const sd of [-1, 1]) add('metal', 0x8b8f95, box(0.07, 0.42, 2.90, 0.6), sd * 0.94, 0.98, 0.70);
+    add('metal', 0x8b8f95, box(1.94, 0.42, 0.07, 0.6), 0, 0.98, 2.12);
+    add('carton', 0xb59a6a, box(1.5, 0.55, 2.4, 0.6), 0, 1.05, 0.60);
+    add('wood', 0x8a6a3a, box(1.3, 0.40, 1.0, 0.5), 0, 1.52, 0.20);
+    add('dark', 0x14181c, box(1.70, 0.28, 4.10, 0.5), 0, 0.42, 0);
+    wheel(-0.88, 0.36, -1.45, 0.36, 0.22); wheel(0.88, 0.36, -1.45, 0.36, 0.22);
+    wheel(-0.88, 0.36, 1.35, 0.36, 0.22); wheel(0.88, 0.36, 1.35, 0.36, 0.22);
   } else {
-    add('body', 0xd9d3c6, box(1.92, 1.20, 4.55, 0.5), 0, 1.02, 0);
-    add('shops', 0xffffff, box(1.95, 0.20, 4.55, 0.5), 0, 1.28, 0);
-    add('glass', 0x9fb3c0, box(1.94, 0.52, 3.60, 0.5), 0, 1.72, 0.05);
-    add('body', 0xd9d3c6, box(1.92, 0.16, 4.55, 0.5), 0, 2.02, 0);
-    add('dark', 0x14161a, box(1.80, 0.30, 4.40, 0.5), 0, 0.44, 0);
-    wheel(-0.86, 0.34, -1.45, 0.34, 0.20); wheel(0.86, 0.34, -1.45, 0.34, 0.20);
-    wheel(-0.86, 0.34, 1.45, 0.34, 0.20); wheel(0.86, 0.34, 1.45, 0.34, 0.20);
+    // minibus: one body shell, three window panes a side, doors, lights
+    add('body', paint, box(1.90, 1.42, 4.60, 0.5), 0, 1.13, 0);             // shell 0.42..1.84
+    add('dark', 0x14181c, box(1.92, 0.16, 4.62, 0.5), 0, 0.50, 0);          // skirt
+    add('body', paint, box(1.94, 0.12, 4.62, 0.5), 0, 1.02, 0);             // waist line
+    add('body', 0xe6e0d2, box(1.955, 0.05, 4.62, 0.5), 0, 0.90, 0);         // cream stripe
+    add('body', paint, box(1.86, 0.10, 4.62, 0.5), 0, 1.88, 0);             // roof lip
+    for (let i = 0; i < 3; i++) {
+      for (const s of [-1, 1]) {
+        add('glass', GLASS, box(0.03, 0.52, 1.02, 0.5), s * 0.958, 1.50, -1.10 + i * 1.12);
+      }
+    }
+    add('glass', GLASS, box(1.62, 0.56, 0.03, 0.5), 0, 1.50, -2.315);       // windscreen
+    add('glass', GLASS, box(1.60, 0.50, 0.03, 0.5), 0, 1.50, 2.315);        // rear window
+    add('dark', 0x14181c, box(1.92, 0.90, 0.02, 0.4), 0.0, 0.95, -2.31);    // front panel seam
+    for (const s of [-1, 1]) {
+      add('dark', 0x14181c, box(0.02, 1.05, 0.02, 0.4), s * 0.952, 1.05, 0.55);   // sliding door outline
+      add('dark', 0x14181c, box(0.02, 0.06, 1.30, 0.4), s * 0.952, 0.62, -0.10);
+      add('metal', 0xa8adb3, box(0.03, 0.05, 0.18, 0.4), s * 0.958, 1.10, 0.42);  // handle
+      add('bulb', 0xffe9c2, box(0.30, 0.13, 0.03, 0.4), s * 0.62, 0.66, -2.315);
+      add('body', 0x8c2b26, box(0.26, 0.12, 0.03, 0.4), s * 0.64, 0.72, 2.315);
+    }
+    add('metal', 0x8b8f95, box(1.96, 0.11, 0.22, 0.6), 0, 0.56, -2.32);
+    add('metal', 0x8b8f95, box(1.96, 0.11, 0.22, 0.6), 0, 0.56, 2.32);
+    add('dark', 0x14181c, box(1.80, 0.24, 4.40, 0.5), 0, 0.44, 0);
+    wheel(-0.88, 0.34, -1.50, 0.34, 0.20); wheel(0.88, 0.34, -1.50, 0.34, 0.20);
+    wheel(-0.88, 0.34, 1.50, 0.34, 0.20); wheel(0.88, 0.34, 1.50, 0.34, 0.20);
   }
   return P;
 }
@@ -1146,8 +1266,8 @@ function shadeColored(geo) {
   return geo;
 }
 const TRAFFIC = [];
-function buildTraffic(kind, x, z, speed, dir) {
-  const parts = vehParts(kind);
+function buildTraffic(kind, x, z, speed, dir, tone) {
+  const parts = vehParts(kind, tone);
   const base = new THREE.Matrix4().makeRotationY(dir > 0 ? Math.PI : 0).setPosition(x, 0, 0);
   const g = mergeColored(parts.map(p => ({ g: p.g, m: new THREE.Matrix4().multiplyMatrices(base, p.m), c: new THREE.Color(p.col) })));
   shadeColored(g);
@@ -1163,12 +1283,13 @@ function buildTraffic(kind, x, z, speed, dir) {
 let VEH_MAT = null;
 function placeVehicles(idx) {
   const list = idx === 1
-    ? [['tuk', -2.55, -14, 0.03], ['car', 2.55, 13, -0.02]]
-    : (idx === 0 ? [['car', -2.6, -8, 0.02], ['tuk', 2.6, 7, -0.03]] : [['bus', -2.6, 14, 0.0]]);
+    ? [['tuk', -2.15, -17, 0.07, 3], ['car', 2.16, 13, -0.06, 0], ['car', -2.16, -12, 0.05, 4]]
+    : (idx === 0 ? [['car', -2.16, -13, 0.06, 1], ['tuk', 2.12, 4, -0.08, 7], ['bus', 2.14, -22, -0.05, 2]]
+      : [['bus', -2.14, 14, 0.05, 2], ['car', 2.16, -12, -0.06, 1]]);
   const parts = [];
-  for (const [k, px, pz, ry] of list) {
+  for (const [k, px, pz, ry, tone] of list) {
     const base = new THREE.Matrix4().makeRotationY(ry).setPosition(px, 0, pz);
-    for (const p of vehParts(k)) parts.push({ g: p.g, m: new THREE.Matrix4().multiplyMatrices(base, p.m), c: new THREE.Color(p.col) });
+    for (const p of vehParts(k, tone)) parts.push({ g: p.g, m: new THREE.Matrix4().multiplyMatrices(base, p.m), c: new THREE.Color(p.col) });
   }
   if (!parts.length) return null;
   if (!VEH_MAT) VEH_MAT = new THREE.MeshBasicMaterial({ vertexColors: true });
@@ -1182,6 +1303,8 @@ function placeVehicles(idx) {
 function makeBlock(idx) {
   const g = new THREE.Group();
   const b = new Batcher();
+  const _rand = Math.random;
+  if (SEED) { let a = (+SEED) * 7919 + idx * 104729 + 1; Math.random = () => { a = (a * 1664525 + 1013904223) % 4294967296; return a / 4294967296; }; }
   const station = idx === 1;
   const stSgn = 1, stZ0 = -7, stZ1 = 5;
   const PAVE = 0.152;
@@ -1192,11 +1315,36 @@ function makeBlock(idx) {
   b.add('asphalt', plane(6.6, BLOCK, 2.6), M(0, 0.001, 0, 0, -Math.PI / 2));
   for (const sgn of [-1, 1]) {
     b.add('paving', plane(2.9, BLOCK, 1.2), M(sgn * 4.75, 0.152, 0, 0, -Math.PI / 2));
-    b.add('paving', box(0.24, 0.16, BLOCK, 0.6), M(sgn * 3.32, 0.08, 0));
     b.add('paving', box(2.9, 0.16, BLOCK, 1.2), M(sgn * 4.75, 0.07, 0));
+    // kerb made of separate stones: each one its own height and lean, a few cracked or sunk
+    for (let kz = -BLOCK / 2; kz < BLOCK / 2 - 0.1; kz += 2.0) {
+      const dz = Math.min(2.0, BLOCK / 2 - kz);
+      const broken = Math.random() < 0.10;
+      const h = broken ? 0.09 : 0.17 + rnd(-0.013, 0.013);
+      b.add('paving', box(0.30, h, dz - 0.035, 0.6),
+        M(sgn * 3.31 + rnd(-0.006, 0.006), h / 2 + 0.01, kz + dz / 2, rnd(-0.012, 0.012)));
+      b.add('paving', box(0.24, 0.045, dz - 0.06, 0.6), M(sgn * 3.45, 0.176, kz + dz / 2));
+      if (broken) b.add('road', box(0.28, 0.02, dz * 0.7, 0.6), M(sgn * 3.31, 0.026, kz + dz * 0.55));
+    }
   }
-  // centre line
-  b.add('paving', plane(0.14, BLOCK, 1), M(0, 0.012, 0, 0, -Math.PI / 2));
+  // worn, dashed centre line (paint gone in places)
+  for (let lz = -BLOCK / 2 + 1.2; lz < BLOCK / 2 - 2.4; lz += 6.4) {
+    if (Math.random() < 0.15) continue;
+    b.add('paving', plane(0.135, 2.9, 1), M(rnd(-0.06, 0.06), 0.013, lz + 1.45, rnd(-0.013, 0.013), -Math.PI / 2));
+  }
+  // resurfacing patches, potholes, gutter drains, staining at the kerb
+  for (let i = 0; i < 4; i++) {
+    const px = rnd(-2.9, 2.9), pz = rnd(-BLOCK / 2 + 2, BLOCK / 2 - 2);
+    if (Math.random() < 0.6) {
+      b.add('road', plane(rnd(1.0, 2.4), rnd(0.9, 2.0), 1.4), M(px, 0.007, pz, rnd(-0.3, 0.3), -Math.PI / 2));
+    } else {
+      b.add('road', new THREE.CircleGeometry(rnd(0.14, 0.3), 8), M(px, 0.008, pz, rnd(0, 3), -Math.PI / 2));
+    }
+  }
+  for (const sgn of [-1, 1]) {
+    b.add('panel', box(0.46, 0.03, 0.66, 0.6), M(sgn * 3.02, 0.022, rnd(-BLOCK / 2 + 3, BLOCK / 2 - 3)));
+    b.add('road', plane(0.5, rnd(2, 6), 1.2), M(sgn * 2.95, 0.006, rnd(-BLOCK / 2 + 3, BLOCK / 2 - 3), 0, -Math.PI / 2));
+  }
 
   // buildings
   for (const sgn of [-1, 1]) {
@@ -1228,19 +1376,42 @@ function makeBlock(idx) {
       const fuv = fg.attributes.uv;
       for (let k = 0; k < fuv.count; k++) fuv.setXY(k, fuv.getX(k) * (w / 4.0), fuv.getY(k) * (fh2 / 6.0));
       b.add(fac, fg, M(face - sgn * 0.045, gh + fh2 / 2, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
-      // shopfront
-      const shut = Math.random() < 0.22;
-      if (shut) {
-        b.add('shutter', plane(w - 0.7, 2.5, 0.5), M(face - sgn * 0.06, 1.35, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
+      // ---- shopfront: a rolling shutter, or an open shop with a real recess and goods ----
+      const sw = w - 0.7;
+      const ry = sgn > 0 ? -Math.PI / 2 : Math.PI / 2;
+      if (Math.random() < 0.34) {
+        const drop = Math.random() < 0.42 ? rnd(1.1, 1.9) : 2.55;
+        b.add('shutter', plane(sw, drop, 0.5), M(face - sgn * 0.06, 2.6 - drop / 2, zc, ry));
+        b.add('metal', box(0.08, 0.13, sw, 0.6), M(face - sgn * 0.10, 2.6 - drop, zc));
+        b.add('road', plane(sw, Math.max(0.2, 2.5 - drop), 0.5), M(face - sgn * 0.05, Math.max(0.2, 2.5 - drop) / 2 + 0.08, zc, ry));
+        b.add('carton', box(0.42, 0.36, 0.36, 0.4), M(face - sgn * 0.45, PAVE + 0.18, zc + rnd(-sw / 3, sw / 3), rnd(-0.4, 0.4)));
       } else {
-        const rr = Math.random();
-        const cell = rr < 0.62 ? 2 : (rr < 0.84 ? 1 : 0);
-        const sw = w - 0.7;
-        const pg = new THREE.PlaneGeometry(sw, 2.5);
-        const puv = pg.attributes.uv;
-        for (let k = 0; k < puv.count; k++) puv.setXY(k, puv.getX(k) * (sw / 3.2), (cell + puv.getY(k)) / 3);
-        b.add('shops', pg, M(face - sgn * 0.06, 1.35, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
+        b.add('road', plane(sw, 2.6, 0.6), M(face - sgn * 0.44, 1.32, zc, ry));           // dim room behind
+        b.add('panel', plane(sw * 0.9, 0.5, 0.7), M(face - sgn * 0.43, 2.05, zc, ry));      // lit back wall strip
+        for (const side of [-1, 1])
+          b.add('plaster', box(0.44, 2.6, 0.07, 1.2), M(face - sgn * 0.22, 1.32, zc + side * sw / 2));
+        b.add('panel', box(0.52, 0.10, sw, 0.8), M(face - sgn * 0.28, 2.34, zc));         // lintel
+        b.add('wood', box(0.5, 0.9, sw * 0.8, 0.6), M(face - sgn * 0.36, PAVE + 0.45, zc)); // counter
+        for (let sh2 = 0; sh2 < 3; sh2++) {                                               // shelves of stock
+          const yy = 0.98 + sh2 * 0.5;
+          b.add('wood', box(0.4, 0.05, sw * 0.92, 0.6), M(face - sgn * 0.54, yy, zc));
+          for (let gi = 0; gi < 7; gi++) {
+            if (Math.random() < 0.12) continue;
+            const gm = Math.random();
+            b.add(gm < 0.30 ? 'carton' : (gm < 0.55 ? 'panel' : (gm < 0.75 ? 'wood' : 'sign')),
+              box(rnd(0.16, 0.26), rnd(0.14, 0.30), rnd(0.13, 0.24), 0.35),
+              M(face - sgn * 0.54, yy + 0.14, zc - sw * 0.4 + gi * (sw * 0.8 / 6), rnd(-0.22, 0.22)));
+          }
+        }
+        b.add('carton', box(0.4, 0.34, 0.34, 0.4), M(face - sgn * 0.75, PAVE + 0.17, zc + rnd(-sw / 3, sw / 3), rnd(-0.4, 0.4)));
       }
+      // air conditioner + its drip pipe, and the cable run along the facade
+      if (Math.random() < 0.6) {
+        const ax = face - sgn * 0.32, ay = gh + 0.6 + ((Math.random() * Math.max(1, floors - 1)) | 0) * fh, az = zc + rnd(-w / 3, w / 3);
+        b.add('panel', box(0.52, 0.42, 0.74, 0.6), M(ax, ay, az));
+        b.add('metal', box(0.06, 0.06, 0.06, 0.4), M(ax - sgn * 0.1, ay - 0.55, az));
+      }
+      b.add('metal', box(0.035, 0.035, w, 0.5), M(face - sgn * 0.2, 3.62, zc));
       // awning over some shops
       if (Math.random() < 0.45) {
         const aw = w - 1.0;
@@ -1254,7 +1425,30 @@ function makeBlock(idx) {
       }
       // sign board
       const cell = (Math.random() * SHOPS.length) | 0;
-      b.add('sign', signQuad(w - 0.5, 1.0, cell), M(face - sgn * 0.08, 3.05, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
+      b.add('sign', signQuad(w - 0.5, 1.0, cell, sgn < 0), M(face - sgn * 0.08, 3.05, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
+      // windows on every upper floor: dark glass, metal frame, shutters, the odd AC
+      const ryF = sgn > 0 ? -Math.PI / 2 : Math.PI / 2;
+      for (let f = 0; f < floors; f++) {
+        const wy = gh + 1.45 + f * fh;
+        const nWin = Math.max(2, Math.round(w / 2.7));
+        for (let wi = 0; wi < nWin; wi++) {
+          if (Math.random() < 0.10) continue;
+          const wz = zc - w / 2 + (w / nWin) * (wi + 0.5);
+          const ww = 0.82, wh = 1.20, xg = face - sgn * 0.10;
+          b.add('road', plane(ww, wh, 0.8), M(xg, wy, wz, ryF));                       // glass
+          b.add('metal', box(0.07, wh + 0.12, 0.06, 0.4), M(xg - sgn * 0.03, wy, wz - ww / 2));
+          b.add('metal', box(0.07, wh + 0.12, 0.06, 0.4), M(xg - sgn * 0.03, wy, wz + ww / 2));
+          b.add('metal', box(0.07, 0.06, ww + 0.12, 0.4), M(xg - sgn * 0.03, wy + wh / 2, wz));
+          b.add('metal', box(0.07, 0.06, ww + 0.12, 0.4), M(xg - sgn * 0.03, wy - wh / 2, wz));
+          if (Math.random() < 0.5) {                                                   // shutters, half open
+            b.add('wood', box(0.035, wh * 0.55, ww * 0.46, 0.4), M(xg - sgn * 0.08, wy + wh * 0.22, wz - ww * 0.24));
+            b.add('wood', box(0.035, wh * 0.55, ww * 0.46, 0.4), M(xg - sgn * 0.08, wy + wh * 0.22, wz + ww * 0.24));
+          }
+          if (Math.random() < 0.16) b.add('panel', box(0.30, 0.38, 0.46, 0.5), M(xg - sgn * 0.22, wy - wh / 2 - 0.32, wz + rnd(-0.25, 0.25)));
+        }
+        b.add('plaster', box(0.10, 0.10, w, 1.2), M(face - sgn * 0.05, gh + 0.32 + f * fh, zc));  // floor band
+      }
+
       // real balconies on some floors (depth that the photo cannot give)
       for (let f = 0; f < floors; f++) {
         if (Math.random() > 0.34) continue;
@@ -1263,6 +1457,14 @@ function makeBlock(idx) {
         for (let r = 0; r < 3; r++) b.add('metal', box(0.05, 0.92, w - 1.2, 0.6), M(face - sgn * (0.92 - r * 0.30), y + 0.50, zc));
         b.add('metal', box(0.95, 0.06, 0.05), M(face - sgn * 0.48, y + 0.95, zc - (w - 1.1) / 2));
         b.add('metal', box(0.95, 0.06, 0.05), M(face - sgn * 0.48, y + 0.95, zc + (w - 1.1) / 2));
+        if (Math.random() < 0.55) {                       // washing on the balcony rail
+          for (let li = 0; li < 3; li++) {
+            if (Math.random() < 0.3) continue;
+            const lw = rnd(0.16, 0.34), lh = rnd(0.28, 0.55);
+            b.add(li === 1 ? 'carton' : 'fabricR', box(0.02, lh, lw, 0.4),
+              M(face - sgn * 0.78, y + 0.52 - lh / 2 + 0.42, zc - (w - 1.4) / 2 + li * ((w - 1.4) / 3), 0, 0, 0.05));
+          }
+        }
       }
       // roof clutter: tank, dish, rebar
       if (Math.random() < 0.7) b.add('metal', new THREE.CylinderGeometry(0.35, 0.35, 0.75, 8), M(face + sgn * 1.4, h + 0.85, zc + rnd(-1.5, 1.5)));
@@ -1282,7 +1484,7 @@ function makeBlock(idx) {
     b.add('paving', plane(6.4, czw, 1.2), M(sx, PAVE + 0.02, cz, 0, -Math.PI / 2));
     // canopy
     b.add('panel', box(6.0, 0.22, czw - 0.6, 1.4), M(sx, 4.15, cz));
-    b.add('sign', signQuad(czw - 1.0, 0.85, 7), M(sx - stSgn * 3.02, 4.05, cz, -Math.PI / 2 * stSgn));
+    b.add('sign', signQuad(czw - 1.0, 0.85, 7, stSgn < 0), M(sx - stSgn * 3.02, 4.05, cz, -Math.PI / 2 * stSgn));
     for (const dz of [-1, 1]) {
       b.add('metal', box(0.28, 4.0, 0.28, 0.8), M(sx - stSgn * 2.3, 2.0, cz + dz * (czw / 2 - 1.4)));
       b.add('metal', box(0.28, 4.0, 0.28, 0.8), M(sx + stSgn * 2.3, 2.0, cz + dz * (czw / 2 - 1.4)));
@@ -1293,7 +1495,7 @@ function makeBlock(idx) {
       b.add('metal', box(0.62, 0.12, 0.55, 0.6), M(px, PAVE + 0.06, cz + dz));
       b.add('metal', box(0.52, 1.45, 0.44, 0.6), M(px, PAVE + 0.78, cz + dz));
       b.add('panel', box(0.56, 0.42, 0.46, 0.5), M(px, PAVE + 1.68, cz + dz));
-      b.add('sign', signQuad(0.5, 0.34, 3), M(px - stSgn * 0.24, PAVE + 1.68, cz + dz, -Math.PI / 2 * stSgn));
+      b.add('sign', signQuad(0.5, 0.34, 3, stSgn < 0), M(px - stSgn * 0.24, PAVE + 1.68, cz + dz, -Math.PI / 2 * stSgn));
     }
     // attendant's booth at the back
     b.add('metal', box(1.5, 2.3, 2.0, 1), M(sx + stSgn * 2.4, PAVE + 1.15, cz - czw / 2 + 1.4));
@@ -1319,10 +1521,29 @@ function makeBlock(idx) {
         b.add(k % 2 ? 'carton' : 'wood', box(0.18, 0.20, 0.26, 0.3), M(kx - 0.45 + k * 0.30, P0 + 1.13, kz + rnd(-0.45, 0.45), rnd(-0.3, 0.3)));
         b.add('carton', box(0.16, 0.22, 0.22, 0.3), M(kx - 0.45 + k * 0.30, P0 + 2.26, kz + rnd(-0.45, 0.45), rnd(-0.3, 0.3)));
       }
-      b.add('sign', signQuad(1.25, 0.40, (Math.random() * SHOPS.length) | 0), M(kx - sgn * 0.62, P0 + 1.80, kz, -Math.PI / 2 * sgn));
+      b.add('sign', signQuad(1.25, 0.40, (Math.random() * SHOPS.length) | 0, sgn < 0), M(kx - sgn * 0.62, P0 + 1.80, kz, -Math.PI / 2 * sgn));
             // crate of bottles beside it
       b.add('wood', box(0.42, 0.28, 0.34, 0.4), M(kx - sgn * 0.2, P0 + 0.14, kz + 1.15, 0.2));
     }
+  }
+
+  // overhead wires strung across the street, and café chairs on the pavement
+  for (let wz = -BLOCK / 2 + 5; wz < BLOCK / 2 - 4; wz += 11) {
+    b.add('metal', box(6.4, 0.022, 0.022, 0.5), M(0, 6.3 + rnd(-0.35, 0.35), wz + rnd(-1.5, 1.5), rnd(-0.04, 0.04)));
+    if (Math.random() < 0.5) b.add('metal', box(6.2, 0.018, 0.018, 0.5), M(0, 6.05 + rnd(-0.3, 0.3), wz + rnd(-2, 2), rnd(-0.05, 0.05)));
+  }
+  for (const sgn of [-1, 1]) {
+    if (Math.random() > 0.6) continue;
+    const cz = rnd(-BLOCK / 2 + 4, BLOCK / 2 - 4), cx = sgn * 4.75;
+    for (let ci = 0; ci < 3; ci++) {
+      const ox = cx + sgn * rnd(-0.25, 0.25), oz = cz + ci * 0.72 - 0.72;
+      b.add('wood', box(0.40, 0.05, 0.40, 0.4), M(ox, PAVE + 0.44, oz, rnd(-0.3, 0.3)));     // seat
+      b.add('wood', box(0.40, 0.42, 0.045, 0.4), M(ox + sgn * 0.18, PAVE + 0.66, oz, rnd(-0.3, 0.3))); // back
+      for (const dx of [-0.15, 0.15]) for (const dz of [-0.15, 0.15])
+        b.add('metal', box(0.03, 0.44, 0.03, 0.4), M(ox + dx, PAVE + 0.22, oz + dz));
+    }
+    b.add('wood', box(0.44, 0.04, 0.44, 0.4), M(cx + sgn * 0.5, PAVE + 0.44, cz + 1.5));       // small table
+    b.add('metal', box(0.06, 0.42, 0.06, 0.4), M(cx + sgn * 0.5, PAVE + 0.22, cz + 1.5));
   }
 
   // kerbside clutter
@@ -1377,12 +1598,21 @@ function makeBlock(idx) {
   const key1 = new V3(0.65, 0.55, -0.52).normalize();
   const key2 = new V3(-0.55, 0.35, -0.76).normalize();
   b.build(g, (geo, name) => {
-    if (name === 'sign') bakeInto(geo, key1, 0.10, key2, 0.06, 0.96, { floorL: 0.9 });
+    if (name === 'sign') bakeInto(geo, key1, 0.10, key2, 0.06, 0.96, { floorL: 0.9, neutral: true });
     else if (name === 'lamp') return;
-    else bakeInto(geo, key1, 0.34, key2, 0.18, 0.66, { floorL: 0.5 });
+    else if (name === 'road') bakeInto(geo, key1, 0.30, key2, 0.16, 0.74, { floorL: 0.64, jitter: 0.08 });
+    else if (name === 'asphalt' || name === 'paving') {
+      // the sun is up and to the right, so the right-hand buildings drop their
+      // shadow across the asphalt: bright warm kerb on one side, cool shade on the other
+      bakeInto(geo, key1, 0.34, key2, 0.18, 0.70, {
+        floorL: 0.5, jitter: name === 'asphalt' ? 0.09 : 0.055,
+        groundShade: { x0: 2.6, x1: -3.4, min: 0.74 }
+      });
+    } else bakeInto(geo, key1, 0.34, key2, 0.18, 0.66, { floorL: 0.5, jitter: 0.035 });
   });
   const veh = placeVehicles(idx);
   if (veh) g.add(veh);
+  Math.random = _rand;
   return g;
 }
 
@@ -2043,14 +2273,30 @@ function spawnPeds(n) {
     PEDS.push({ h, x, z, dir, speed: 0.75 + Math.random() * 0.55 });
   }
 }
+function spawnStanders(spots) {
+  for (const sp of spots) {
+    const model = pickModel();
+    const src = humanSrc[model];
+    if (!src) continue;
+    const h = new Human(src, ANIM[model.charAt(0) === 'f' ? 'f' : 'm']);
+    h.obj.position.set(sp.x, 0.152, sp.z);
+    h.obj.rotation.y = sp.ry;
+    scene.add(h.obj);
+    const idle = h.actions.idle || h.actions.walk;
+    if (idle) { idle.play(); h.act = 'idle'; }
+    PEDS.push({ h, x: sp.x, z: sp.z, dir: 0, speed: 0, ry: sp.ry, fixed: true });
+  }
+}
 function updatePeds(dt) {
   const scroll = (G.mode === 'drive' ? G.v : 0) * dt;
   for (const p of PEDS) {
     p.z += scroll + p.dir * p.speed * dt;
-    if (p.z > 24) { p.z = -26; p.dir = 1; }
-    if (p.z < -26) { p.z = 24; p.dir = -1; }
+    if (!p.fixed) {
+      if (p.z > 24) { p.z = -26; p.dir = 1; }
+      if (p.z < -26) { p.z = 24; p.dir = -1; }
+    }
     p.h.obj.position.set(p.x, 0.152, p.z);
-    p.h.obj.rotation.y = p.dir > 0 ? 0 : Math.PI;
+    p.h.obj.rotation.y = p.fixed ? p.ry : (p.dir > 0 ? 0 : Math.PI);
     if (p.h.mixer) p.h.mixer.update(dt);
   }
 }
@@ -2361,6 +2607,7 @@ function tick(now) {
   for (const t of TRAFFIC) {
     t.z += t.speed * dt;
     if (t.z > 26) t.z = -52 - Math.random() * 20;
+    if (t.z < -96) t.z = 22;
     t.grp.children[0].position.z = t.z;
   }
   updatePeds(dt);
@@ -2409,6 +2656,7 @@ function tick(now) {
     const inf = renderer.info.render;
     ui.foot.textContent = 'مثلثات ' + inf.triangles.toLocaleString('en') + ' · دراو ' + inf.calls + ' · ' + fpsShown + ' ف/ث';
   }
+  window.__dbg9 = { scene, camera, THREE, G };
   requestAnimationFrame(tick);
 }
 
@@ -2430,6 +2678,11 @@ async function boot() {
   buildDriver();
   await loadProps();
   for (let i = 0; i < BLOCKS; i++) { const b = makeBlock(i); street.add(b); blocks.push(b); }
+  // moving traffic: tuk-tuks and cars in the near lane, oncoming lorries in the far one
+  buildTraffic('tuk', 2.25, -16, -2.6, 0, 7);
+  buildTraffic('car', 2.35, -44, -1.4, 0, 1);
+  buildTraffic('car', -2.30, -30, 6.4, Math.PI, 0);
+  buildTraffic('tuk', -2.25, -96, 7.2, Math.PI, 3);
   bump(20);
   const clipJobs = [];
   for (const g of ['m', 'f']) for (const k in CLIP_FILES[g]) {
@@ -2451,6 +2704,13 @@ async function boot() {
   planEvents();
   seedRiders(+(new URLSearchParams(location.search).get('r') || 8));
   spawnPeds(0);
+  spawnStanders([
+    { x: 4.65, z: -5.2, ry: -Math.PI / 2 },   // waiting at the station
+    { x: 4.95, z: -4.1, ry: -Math.PI / 2 },
+    { x: 4.30, z: -6.4, ry: -Math.PI / 2 },
+    { x: -4.60, z: 9.5, ry: Math.PI / 2 },    // vendor by his stand
+    { x: -4.90, z: 15.0, ry: Math.PI / 2 }
+  ]);
   updateHud();
   setBtns('نادي على الوقفة', callOut, 'كمّل', depart, false, false);
   say('خط ' + LINES[0].name + ' — نادي على الناس.', '');
