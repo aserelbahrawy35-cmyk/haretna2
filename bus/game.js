@@ -2353,7 +2353,10 @@ function tick(now) {
   for (let i = 0; i < blocks.length; i++) {
     const z = ((i * BLOCK + d) % (BLOCK * BLOCKS)) - 80;
     blocks[i].position.z = z;
-    blocks[i].visible = backView || z < 8;
+    // a block's geometry is centred on its origin: it only leaves the view
+    // once its whole 40 m length is behind the camera (z - BLOCK/2 > 0.6).
+    // Hiding it earlier punched a hole in the street right in front of the van.
+    blocks[i].visible = backView || (z - BLOCK / 2) < 0.6;
   }
   for (const t of TRAFFIC) {
     t.z += t.speed * dt;
