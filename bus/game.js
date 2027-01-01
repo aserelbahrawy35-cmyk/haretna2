@@ -65,7 +65,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setClearColor(0xdcc6a6, 1);
 renderer.toneMapping = THREE.NoToneMapping;
 
-const scene = new THREE.Scene();
+const scene = new THREE.Scene(); window.__scene = scene;
 scene.fog = new THREE.Fog(0xf2ddb6, 65, 185);
 const SKY = { tex: null, ready: false };
 // warm late-afternoon sky: deep blue overhead, dusty gold at the horizon
@@ -266,7 +266,12 @@ function cabinTex(kind, rx, ry) {
     }
     for (let i = 0; i < 900; i++) { x.fillStyle = 'rgba(120,122,132,0.06)'; x.fillRect(Math.random() * S, Math.random() * S, 2, 2); }
   } else {
-    x.fillStyle = '#d8d2c4'; x.fillRect(0, 0, S, S);
+    x.fillStyle = '#e4ded0'; x.fillRect(0, 0, S, S);
+    for (let i2 = 0; i2 < 4200; i2++) {
+      const r2 = 0.8 + Math.random() * 1.1;
+      x.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,250,0.07)' : 'rgba(140,130,112,0.07)';
+      x.beginPath(); x.arc(Math.random() * S, Math.random() * S, r2, 0, 7); x.fill();
+    }
     x.fillStyle = 'rgba(150,140,120,0.22)';
     for (let i = 8; i < S; i += 14) for (let j = 8; j < S; j += 14) { x.beginPath(); x.arc(i + ((j / 14) % 2) * 7, j, 1.1, 0, 7); x.fill(); }
     const g = x.createLinearGradient(0, 0, S, S);
@@ -302,7 +307,7 @@ function makeMats() {
   for (let i = 1; i <= 6; i++) basic('facade' + i, TEX['facade' + i]);
   MATS.glass = new THREE.MeshBasicMaterial({ color: 0x9fb3c0, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
   MATS.sign = new THREE.MeshBasicMaterial({ map: null, vertexColors: true, transparent: false });
-  MATS.dark = new THREE.MeshBasicMaterial({ color: 0xc6cad2, vertexColors: true });
+  MATS.dark = new THREE.MeshBasicMaterial({ color: 0xdfe3ea, vertexColors: true });
   MATS.road = new THREE.MeshBasicMaterial({ map: TEX.asphalt, color: 0xa2a29b, vertexColors: true });
   MATS.fabricR = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x9c3232, vertexColors: true });
   MATS.fabricB = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x2f4f7c, vertexColors: true });
@@ -316,7 +321,7 @@ function makeMats() {
   // (cabin surfaces applied at the end of makeMats)
   MATS.padTop = new THREE.MeshBasicMaterial({ color: 0xaa9c86, vertexColors: true });
   MATS.dashFace = new THREE.MeshBasicMaterial({ color: 0xb2a691, vertexColors: true });
-  MATS.plastic = new THREE.MeshBasicMaterial({ color: 0xd2d4dc, vertexColors: true });
+  MATS.plastic = new THREE.MeshBasicMaterial({ color: 0x6e7078, vertexColors: true });
   MATS.chrome = new THREE.MeshBasicMaterial({ color: 0xaeb4ba, vertexColors: true });
   MATS.dialFace = new THREE.MeshBasicMaterial({ color: 0x0f1216, vertexColors: true });
   MATS.vinyl = new THREE.MeshBasicMaterial({ color: 0x7a5a45, vertexColors: true });
@@ -329,10 +334,14 @@ function makeMats() {
   MATS.curtain = new THREE.MeshBasicMaterial({ map: cabinTex('curtain', 5, 2), color: 0xfffbee, vertexColors: true });
   MATS.wheelRim = new THREE.MeshBasicMaterial({ color: 0x3f434a, vertexColors: true });
   MATS.mirrorGlass = new THREE.MeshBasicMaterial({ color: 0x2b3036, vertexColors: true });
+  MATS.trimBrown = new THREE.MeshBasicMaterial({ color: 0xbdb2a0, vertexColors: true });
+  MATS.ceilShade = new THREE.MeshBasicMaterial({ color: 0xd8d1c2, vertexColors: true });
   MATS.darkWarm = new THREE.MeshBasicMaterial({ color: 0xc8ab86, vertexColors: true });
   MATS.handle = MATS.darkWarm;
   MATS.darkWarm.map = cabinTex('leather', 1, 1); MATS.darkWarm.needsUpdate = true;
-  MATS.panel.color.setHex(0xfff4de); MATS.panel.needsUpdate = true;
+  MATS.trimBrown.map = cabinTex('leather', 2, 2); MATS.trimBrown.needsUpdate = true;
+  MATS.ceilShade.map = cabinTex('head', 2, 4); MATS.ceilShade.needsUpdate = true;
+  MATS.panel.color.setHex(0x5f594f); MATS.panel.needsUpdate = true;
   MATS.dark.map = cabinTex('leather', 2.5, 1.5); MATS.dark.needsUpdate = true;
   MATS.plastic.map = cabinTex('leather', 3, 2); MATS.plastic.needsUpdate = true;
   MATS.sticker = new THREE.MeshBasicMaterial({ map: null, vertexColors: true });
@@ -1056,7 +1065,7 @@ let CAMSCREEN = null;
 // ---------------------------------------------------------------- driver: wheel, hands, dash screen
 let WHEEL = null;
 function buildDriver() {
-  const rubber = new THREE.MeshLambertMaterial({ color: 0x14161a });
+  const rubber = new THREE.MeshLambertMaterial({ color: 0x1a1c20 });
   const skin = new THREE.MeshLambertMaterial({ color: 0x8d6748 });
   const nail = new THREE.MeshLambertMaterial({ color: 0xb08a70 });
   const grp = new THREE.Group();
@@ -1064,20 +1073,39 @@ function buildDriver() {
   grp.rotation.x = -0.52;
   // rim + spokes + hub in one geometry
   const parts = [];
-  const rim = new THREE.TorusGeometry(0.182, 0.0165, 8, 30); parts.push(rim);
-  for (const a of [0, Math.PI * 0.66, Math.PI * 1.34]) {
-    const sp = new THREE.BoxGeometry(0.150, 0.021, 0.012);
-    sp.translate(0.078, 0, 0);
-    sp.rotateZ(a);
-    parts.push(sp);
+  // ---- one merged, vertex-coloured wheel (a single draw call)
+  const WC = { rim: 0x2a2622, gloss: 0x4a4239, stitch: 0x6b5f51, spoke: 0x24201d, hub: 0x1e1a18, horn: 0xc2c7ce };
+  const RR = 0.174, TT = 0.016;                       // 38 cm across, 3.2 cm tube
+  const wp = [];
+  const paint = (g, hex) => {
+    const c = new THREE.Color(hex).convertSRGBToLinear();
+    const a = new Float32Array(g.attributes.position.count * 3);
+    for (let i = 0; i < a.length; i += 3) { a[i] = c.r; a[i + 1] = c.g; a[i + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    return g;
+  };
+  wp.push(paint(new THREE.TorusGeometry(RR, TT, 10, 36), WC.rim));
+  { const g = new THREE.TorusGeometry(RR, TT * 1.02, 8, 12, Math.PI * 0.42); g.rotateZ(Math.PI * 0.29); wp.push(paint(g, WC.gloss)); }
+  for (let i = 0; i < 26; i++) {
+    const g = new THREE.BoxGeometry(0.0035, 0.011, 0.0035);
+    g.translate(0, -(RR - TT * 0.55), TT * 0.62);
+    g.rotateZ(i / 26 * Math.PI * 2);
+    wp.push(paint(g, WC.stitch));
   }
-  const hub = new THREE.CylinderGeometry(0.044, 0.048, 0.038, 14); hub.rotateX(Math.PI / 2); parts.push(hub);
-  const wheelGeo = mergeGeos(parts);
-  const wheel = new THREE.Mesh(wheelGeo, rubber);
+  { const L = RR - TT - 0.045;
+    for (const a of [0, Math.PI * 0.66, Math.PI * 1.34]) {
+      const g = new THREE.CylinderGeometry(0.0125, 0.020, L, 8);
+      g.rotateZ(-Math.PI / 2); g.translate(0.045 + L / 2, 0, 0); g.rotateZ(a);
+      wp.push(paint(g, WC.spoke));
+    } }
+  { const h = new THREE.CylinderGeometry(0.045, 0.045, 0.030, 20); h.rotateX(Math.PI / 2); wp.push(paint(h, WC.hub)); }
+  { const hb = new THREE.CylinderGeometry(0.020, 0.020, 0.014, 16); hb.rotateX(Math.PI / 2); hb.translate(0, 0, 0.021); wp.push(paint(hb, WC.horn)); }
+  const wheel = new THREE.Mesh(mergeGeosC(wp), new THREE.MeshBasicMaterial({ vertexColors: true }));
   grp.add(wheel);
 
   van.add(grp);
   WHEEL = grp;
+  if (NOPW) grp.visible = false;
   // dashboard screen with a lit display
   const cv = document.createElement('canvas');
   cv.width = 128; cv.height = 84;
@@ -1105,6 +1133,8 @@ function buildDriver() {
 }
 
 const NODOOR = location.search.indexOf('nodoor') >= 0;
+const NOPW = location.search.indexOf('nopw') >= 0;
+const NOCAB = location.search.indexOf('nocab') >= 0;
 function buildCabin() {
   const b = new Batcher();
   const M = (x, y, z, ry = 0, rx = 0, rz = 0) => new THREE.Matrix4().compose(
@@ -1142,6 +1172,7 @@ function buildCabin() {
     // front header: slopes from the top of the windscreen up to the roof
     const hz0 = -1.38, hz1 = zA, hy0 = 2.00, hy1 = C.roofY;
     const hl = Math.hypot(hz1 - hz0, hy1 - hy0);
+    for (const sgn of [-1, 1]) b.add('ceilShade', box(0.14, 0.010, hl + 0.02, 1.4), M(sgn * (HW - 0.10), C.roofY - 0.022, mid(zA, zB)));
     b.add('headliner', box(2 * HW, 0.03, hl + 0.02, 1.0),
       M(0, mid(hy0, hy1), mid(hz0, hz1), 0, -Math.atan2(hy1 - hy0, hz1 - hz0), 0));
     // A-pillars and door frame posts (the model's are paper-thin)
@@ -1356,16 +1387,25 @@ function buildCabin() {
   {
     for (const sg of (NODOOR ? [-1] : [-1, 1])) {
       const dx = sg * 0.772, iz = -0.59;
-      b.add('vinyl', box(0.055, 0.95, 1.10, 0.55), M(dx, 0.965, iz));              // card (brown leather)
-      b.add('dashFace', box(0.022, 0.24, 0.46, 0.4), M(dx - sg * 0.036, 1.09, -0.62)); // beige insert
-      b.add('chrome', box(0.03, 0.022, 0.12, 0.3), M(dx - sg * 0.030, 1.295, -0.70));  // inner release
-      b.add('vinyl', box(0.042, 0.028, 1.10, 0.5), M(dx - sg * 0.004, 1.415, iz)); // window sill rail
-      b.add('vinyl', box(0.075, 0.055, 0.44, 0.5), M(dx - sg * 0.012, 1.055, -0.60));  // armrest
-      b.add('darkWarm', box(0.045, 0.13, 0.34, 0.5), M(dx - sg * 0.008, 0.845, -0.58)); // pocket
-      b.add('darkWarm', box(0.026, 0.030, 0.16, 0.4), M(dx - sg * 0.030, 1.285, -0.72));  // inside handle
-      b.add('darkWarm', box(0.014, 0.052, 0.05, 0.3), M(dx - sg * 0.012, 1.285, -0.795));  // handle bracket
-      b.add('metal', new THREE.CylinderGeometry(0.022, 0.022, 0.03, 8), M(dx - sg * 0.030, 1.045, -0.30, 0, 0, Math.PI / 2)); // crank
-      b.add('darkWarm', box(0.02, 0.012, 0.30, 0.4), M(dx - sg * 0.028, 1.16, -0.60));  // trim line
+      const FX = dx - sg * 0.0275;                       // inner face of the card
+      b.add('vinyl', box(0.055, 0.95, 1.10, 0.55), M(dx, 0.965, iz));                    // card
+      b.add('trimBrown', box(0.020, 0.26, 0.50, 0.4), M(FX - sg * 0.002, 1.10, -0.62));  // brown insert, not a black hole
+      b.add('chrome', box(0.028, 0.022, 0.12, 0.3), M(FX - sg * 0.014, 1.295, -0.72));   // inner release, 12 cm
+      b.add('vinyl', box(0.042, 0.028, 1.10, 0.5), M(dx - sg * 0.004, 1.415, iz));       // window sill rail
+      b.add('vinyl', box(0.020, 0.038, 1.06, 0.5), M(FX - sg * 0.008, 1.468, iz));       // window-edge lip
+      // pocket: 66 cm wide (60% of the card), 22 cm tall, recessed, with a raised top lip
+      b.add('trimBrown', box(0.028, 0.22, 0.66, 0.5), M(FX + sg * 0.006, 0.830, -0.62));
+      b.add('trimBrown', box(0.012, 0.19, 0.62, 0.4), M(FX - sg * 0.026, 0.820, -0.62));
+      b.add('vinyl', box(0.046, 0.030, 0.70, 0.5), M(FX - sg * 0.014, 0.948, -0.62));
+      // armrest: 8 cm wide, 45 cm long, 6 cm proud, leather pad on top
+      b.add('vinyl', box(0.070, 0.055, 0.45, 0.5), M(FX - sg * 0.026, 1.072, -0.58));
+      b.add('darkWarm', box(0.066, 0.014, 0.44, 0.5), M(FX - sg * 0.026, 1.106, -0.58));
+      // chrome grab handle, 12 cm, on two stubs
+      b.add('chrome', new THREE.CylinderGeometry(0.010, 0.010, 0.12, 8), M(FX - sg * 0.036, 1.212, -0.86, 0, 0, Math.PI / 2));
+      b.add('chrome', box(0.032, 0.016, 0.016, 0.3), M(FX - sg * 0.020, 1.212, -0.92));
+      b.add('chrome', box(0.032, 0.016, 0.016, 0.3), M(FX - sg * 0.020, 1.212, -0.80));
+      b.add('darkWarm', box(0.024, 0.028, 0.15, 0.4), M(FX - sg * 0.014, 1.285, -0.60));  // inside handle
+      b.add('metal', new THREE.CylinderGeometry(0.022, 0.022, 0.03, 8), M(FX - sg * 0.016, 1.045, -0.30, 0, 0, Math.PI / 2)); // crank
     }
     // dash top pad + trim so the dash reads as a moulded part, not a black shape
     b.add('dash', box(1.60, 0.055, 0.34, 0.6), M(-0.03, 1.115, -1.19, 0, -0.10, 0));
@@ -1515,6 +1555,12 @@ function buildCabin() {
       b.add('fabricR', new THREE.SphereGeometry(0.011, 6, 5), M(0.690, 1.308, -1.100));
     }
   }
+
+  // dark cap over the dash top (its own material, so the pillars can stay light)
+  MATS.dashCap = new THREE.MeshBasicMaterial({ map: cabinTex('carpet', 1, 1), color: 0x4e4942, vertexColors: true });
+  b.add('dashCap', box(1.50, 0.022, 0.34, 0.5), M(0, 1.148, -1.135));
+  b.add('dashCap', box(1.50, 0.030, 0.05, 0.4), M(0, 1.132, -1.315, 0, 0.5, 0));   // chamfered front lip
+  b.add('dashCap', box(1.50, 0.028, 0.04, 0.4), M(0, 1.126, -0.965, 0, -0.6, 0));  // chamfer at the screen edge
 
   const key1 = new V3(0.85, 0.35, -0.40).normalize();
   b.build(van, (g) => {
@@ -3206,7 +3252,7 @@ function trimCabShell() {
       const bb = new THREE.Box3().setFromObject(m), c = bb.getCenter(new THREE.Vector3());
       if (c.y > 1.90 && c.z < -0.50 && c.x > 0.20) hide = true;
     }
-    if (hide) { m.visible = false; n++; m.userData.big = vc > 20000; (window.__shellMeshes = window.__shellMeshes || []).push(m); }
+    if (hide || NOCAB) { m.visible = false; n++; m.userData.big = vc > 20000; (window.__shellMeshes = window.__shellMeshes || []).push(m); }
   });
   window.__shellHidden = n;
 }
