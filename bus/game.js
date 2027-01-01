@@ -334,15 +334,20 @@ function makeMats() {
   MATS.vinyl = new THREE.MeshLambertMaterial({ color: 0x7a5a45, vertexColors: true });
   // procedural cabin surfaces: leather, carpet, ribbed rubber, perforated vinyl
   MATS.vinyl.map = cabinTex('leather', 1, 1); MATS.vinyl.color.setHex(0xfff2dc); MATS.vinyl.needsUpdate = true;
-  MATS.dashFace.map = cabinTex('carpet', 1, 1); MATS.dashFace.color.setHex(0x6a6459); MATS.dashFace.needsUpdate = true;
+  MATS.dashFace.map = cabinTex('carpet', 1, 1); MATS.dashFace.color.setHex(0x8a8070); MATS.dashFace.needsUpdate = true;
   MATS.padTop.map = cabinTex('carpet', 1, 1); MATS.padTop.color.setHex(0x4a4640); MATS.padTop.needsUpdate = true;
   MATS.floor.map = cabinTex('rubber', 2, 6); MATS.floor.color.setHex(0x8a8a8a); MATS.floor.needsUpdate = true;
-  MATS.headliner.map = cabinTex('head', 3, 6); MATS.headliner.color.setHex(0xe8e2d6); MATS.headliner.needsUpdate = true;
+  MATS.headliner.map = cabinTex('head', 3, 6); MATS.headliner.color.setHex(0xd2ccbe); MATS.headliner.needsUpdate = true;
   MATS.curtain = new THREE.MeshLambertMaterial({ map: cabinTex('curtain', 5, 2), color: 0xfffbee, vertexColors: true });
   MATS.wheelRim = new THREE.MeshLambertMaterial({ color: 0x3f434a, vertexColors: true });
   MATS.mirrorGlass = new THREE.MeshPhongMaterial({ shininess: 70, color: 0x2b3036, vertexColors: true });
-  MATS.card = new THREE.MeshLambertMaterial({ color: 0xc6b9a4, vertexColors: true });
-  MATS.cardDeep = new THREE.MeshLambertMaterial({ color: 0xada192, vertexColors: true });
+  MATS.card = new THREE.MeshLambertMaterial({ color: 0xe8dccc, vertexColors: true });
+  MATS.cardLine = new THREE.MeshLambertMaterial({ color: 0x97907f, vertexColors: true });
+  MATS.vinylPanel = new THREE.MeshLambertMaterial({ color: 0xa89c8c, vertexColors: true });
+  MATS.bead = new THREE.MeshPhongMaterial({ color: 0x1e4fa8, shininess: 95 });
+  MATS.lampOn = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  MATS.cardTop = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
+  MATS.cardDeep = new THREE.MeshLambertMaterial({ color: 0xc4b8a8, vertexColors: true });
   MATS.trimBrown = new THREE.MeshLambertMaterial({ color: 0xbdb2a0, vertexColors: true });
   MATS.ceilShade = new THREE.MeshLambertMaterial({ color: 0xd8d1c2, vertexColors: true });
   MATS.darkWarm = new THREE.MeshLambertMaterial({ color: 0xc8ab86, vertexColors: true });
@@ -354,7 +359,8 @@ function makeMats() {
       t.colorSpace = THREE.SRGBColorSpace;
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set(2, 2);
-      MATS.card.map = t; MATS.card.color.setHex(0xffffff); MATS.card.needsUpdate = true;
+      MATS.card.map = t; MATS.card.needsUpdate = true;
+      MATS.cardTop.map = t; MATS.cardTop.needsUpdate = true;
       MATS.cardDeep.map = t; MATS.cardDeep.color.setHex(0xd6cabc); MATS.cardDeep.needsUpdate = true;
     }); }
   MATS.cardDeep.map = cabinTex('head', 7, 7); MATS.cardDeep.needsUpdate = true;
@@ -1190,6 +1196,9 @@ function buildCabin() {
     // front header: slopes from the top of the windscreen up to the roof
     const hz0 = -1.38, hz1 = zA, hy0 = 2.00, hy1 = C.roofY;
     const hl = Math.hypot(hz1 - hz0, hy1 - hy0);
+    b.add('lampOn', box(0.180, 0.018, 0.090, 0.5), M(0, C.roofY - 0.020, 0.90));
+    { const dl = new THREE.PointLight(0xfff3dc, 0.5, 2.5, 2); dl.position.set(0, C.roofY - 0.06, 0.90); van.add(dl); }
+    for (let ri = 0; ri < 3; ri++) b.add('headliner', box(2 * HW - 0.04, 0.015, 0.030, 1.0), M(0, C.roofY - 0.014, -0.15 + ri * 1.05));
     b.add('headliner', box(2 * HW, 0.03, hl + 0.02, 1.0),
       M(0, mid(hy0, hy1), mid(hz0, hz1), 0, -Math.atan2(hy1 - hy0, hz1 - hz0), 0));
     // A-pillars and door frame posts (the model's are paper-thin)
@@ -1367,6 +1376,9 @@ function buildCabin() {
       for (let k = 0; k < 4; k++) b.add('chrome', box(0.100, 0.005, 0.008, 0.3), M(vx, 1.111 + k * 0.010, -1.056));
     }
     // glovebox with a chrome catch, and a grab handle on the passenger side
+    b.add('plastic', box(0.120, 0.040, 0.020, 0.4), M(0.60, 1.100, -1.062));
+    b.add('dark', box(0.110, 0.030, 0.010, 0.4), M(0.60, 1.100, -1.056));
+    b.add('dashFace', box(0.140, 0.014, 0.055, 0.4), M(0.60, 1.060, -1.045));
     b.add('dashFace', box(0.28, 0.24, 0.02, 0.6), M(0.60, 0.970, -1.080));
     b.add('padTop', box(0.30, 0.008, 0.02, 0.4), M(0.60, 1.095, -1.075));
     b.add('chrome', box(0.09, 0.022, 0.022, 0.4), M(0.60, 1.050, -1.065));
@@ -1375,6 +1387,8 @@ function buildCabin() {
     // centre mirror, wipers, cab dome light
     b.add('plastic', box(0.30, 0.085, 0.022, 0.4), M(0.04, 1.965, -1.045, 0, 0.06, 0));
     b.add('darkWarm', box(0.292, 0.088, 0.010, 0.6), M(0.04, 1.965, -1.034, 0, 0.06, 0));
+    b.add('fabricB', box(0.002, 0.075, 0.002, 0.2), M(0.04, 1.900, -1.030));
+    for (let bi = 0; bi < 5; bi++) b.add('bead', new THREE.SphereGeometry(0.011, 10, 8), M(0.04, 1.862 - bi * 0.024, -1.030));
   b.add('mirrorGlass', box(0.265, 0.062, 0.006, 0.4), M(0.04, 1.965, -1.028, 0, 0.06, 0));
     b.add('plastic', box(0.028, 0.055, 0.028, 0.3), M(0.04, 2.005, -1.055));
     for (const [wx2, wa] of [[-0.22, 0.30], [0.24, 0.30]]) b.add('plastic', box(0.42, 0.014, 0.012, 0.3), M(wx2, 1.115, -1.315, 0, 0, wa));
@@ -1405,23 +1419,29 @@ function buildCabin() {
     for (const sg of (NODOOR ? [-1] : [-1, 1])) {
       const dx = sg * 0.772, iz = -0.59;
       const FX = dx - sg * 0.0275;                      // inner face of the card
-      b.add('card', box(0.055, 0.95, 1.10, 0.55), M(dx, 0.965, iz));                       // card: plain vinyl
+      b.add('cardTop', box(0.055, 0.255, 1.10, 0.55), M(dx, 1.3125, iz));                  // upper third, lighter
+      b.add('card', box(0.055, 0.695, 1.10, 0.55), M(dx, 0.8375, iz));                     // lower two thirds, darker
+      b.add('cardLine', box(0.006, 0.002, 1.10, 0.4), M(FX, 1.185, iz));                   // panel joint, 35% darker
+
       b.add('cardDeep', box(0.020, 0.26, 0.50, 0.4), M(FX - sg * 0.010, 1.10, -0.62));     // inset panel
       b.add('cardDeep', box(0.042, 0.028, 1.10, 0.5), M(FX - sg * 0.021, 1.428, iz));      // window sill rail
       b.add('cardDeep', box(0.040, 0.036, 1.06, 0.5), M(FX - sg * 0.030, 1.432, iz));      // window-edge lip, 2 cm proud
       b.add('cardDeep', box(0.006, 0.008, 1.06, 0.4), M(FX - sg * 0.048, 1.404, iz));      // shadow line under the lip
-      b.add('chrome', box(0.030, 0.026, 0.14, 0.3), M(FX - sg * 0.015, 1.390, -0.74));     // door release (the only chrome)
+      b.add('chrome', box(0.016, 0.035, 0.140, 0.3), M(FX - sg * 0.008, 1.330, -0.72));   // door handle 140x35, 8 proud
+      b.add('chrome', new THREE.CylinderGeometry(0.0125, 0.0125, 0.014, 10), M(FX - sg * 0.010, 1.045, -0.26, 0, Math.PI / 2, 0)); // crank disc 25
+      b.add('chrome', box(0.012, 0.012, 0.070, 0.3), M(FX - sg * 0.016, 1.045, -0.30));    // crank arm 70
       b.add('chrome', box(0.034, 0.020, 0.020, 0.3), M(FX - sg * 0.017, 1.390, -0.81));
       // grab handle: horizontal, 18 cm, along the door, on two stubs that touch the card
       b.add('cardDeep', new THREE.CylinderGeometry(0.011, 0.011, 0.18, 8), M(FX - sg * 0.032, 1.330, -0.60, 0, Math.PI / 2, 0));
       b.add('cardDeep', box(0.030, 0.016, 0.016, 0.3), M(FX - sg * 0.016, 1.330, -0.69));
       b.add('cardDeep', box(0.030, 0.016, 0.016, 0.3), M(FX - sg * 0.016, 1.330, -0.51));
       // armrest: 8 cm wide, 45 cm long, 6 cm proud
-      b.add('cardDeep', box(0.070, 0.055, 0.45, 0.5), M(FX - sg * 0.035, 1.222, -0.58));
-      b.add('cardDeep', box(0.066, 0.014, 0.44, 0.5), M(FX - sg * 0.035, 1.252, -0.58));
+      b.add('card', box(0.035, 0.060, 0.40, 0.5), M(FX - sg * 0.0175, 1.150, -0.58));     // armrest 400x60, 35 proud
+      b.add('cardTop', box(0.035, 0.007, 0.40, 0.5), M(FX - sg * 0.0175, 1.183, -0.58));   // its top edge, 10% lighter
       // pocket: 66 cm wide, 22 cm tall, with a raised lip
-      b.add('cardDeep', box(0.010, 0.22, 0.66, 0.5), M(FX - sg * 0.005, 0.980, -0.62));
-      b.add('cardDeep', box(0.046, 0.030, 0.70, 0.5), M(FX - sg * 0.023, 1.098, -0.62));
+      b.add('vinylPanel', box(0.012, 0.250, 0.350, 0.5), M(FX - sg * 0.006, 0.980, -0.62)); // vinyl panel, 30% darker, 4 mm proud
+      for (let gi = 0; gi < 17; gi++) b.add('panel', box(0.006, 0.240, 0.002, 0.3), M(FX - sg * 0.012, 0.980, -0.78 + gi * 0.020));  // grooves 2 wide, 3 deep
+      b.add('cardDeep', box(0.020, 0.026, 0.350, 0.5), M(FX - sg * 0.010, 0.610, -0.62)); // pocket lip, 10 proud, 150 above the floor
     }
     // dash top pad + trim so the dash reads as a moulded part, not a black shape
     b.add('dash', box(1.60, 0.055, 0.34, 0.6), M(-0.03, 1.115, -1.19, 0, -0.10, 0));
