@@ -116,6 +116,13 @@ const sun = new THREE.DirectionalLight(0xfff1d8, 2.35);
 sun.position.set(6, 12, -8);
 scene.add(sun);
 scene.add(new THREE.HemisphereLight(0xdfe9f2, 0x6b6152, 1.15));
+// cabin lighting: only Lambert/Phong surfaces see these (the street is unlit MeshBasic)
+const cabinSun = new THREE.DirectionalLight(0xfff1d8, 1.2);
+cabinSun.position.copy(sun.position);            // same angle as the street sun, not invented
+cabinSun.target.position.set(0, 1.2, 0.4);
+scene.add(cabinSun); scene.add(cabinSun.target);
+scene.add(new THREE.HemisphereLight(0xbfd4ea, 0x6b5a44, 0.5));
+scene.add(new THREE.AmbientLight(0xfff2e2, 0.7));
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -307,49 +314,56 @@ function makeMats() {
   for (let i = 1; i <= 6; i++) basic('facade' + i, TEX['facade' + i]);
   MATS.glass = new THREE.MeshBasicMaterial({ color: 0x9fb3c0, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
   MATS.sign = new THREE.MeshBasicMaterial({ map: null, vertexColors: true, transparent: false });
-  MATS.dark = new THREE.MeshBasicMaterial({ color: 0xdfe3ea, vertexColors: true });
+  MATS.dark = new THREE.MeshLambertMaterial({ color: 0xdfe3ea, vertexColors: true });
   MATS.road = new THREE.MeshBasicMaterial({ map: TEX.asphalt, color: 0xa2a29b, vertexColors: true });
-  MATS.fabricR = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x9c3232, vertexColors: true });
-  MATS.fabricB = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x2f4f7c, vertexColors: true });
-  MATS.seatA = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x8d8878, vertexColors: true });
-  MATS.seatB = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x9a7f66, vertexColors: true });
-  MATS.seatSeam = new THREE.MeshBasicMaterial({ color: 0x1b1b18, vertexColors: true });
+  MATS.fabricR = new THREE.MeshLambertMaterial({ map: TEX.seat, color: 0x9c3232, vertexColors: true });
+  MATS.fabricB = new THREE.MeshLambertMaterial({ map: TEX.seat, color: 0x2f4f7c, vertexColors: true });
+  MATS.seatA = new THREE.MeshLambertMaterial({ map: TEX.seat, color: 0x8d8878, vertexColors: true });
+  MATS.seatB = new THREE.MeshLambertMaterial({ map: TEX.seat, color: 0x9a7f66, vertexColors: true });
+  MATS.seatSeam = new THREE.MeshLambertMaterial({ color: 0x1b1b18, vertexColors: true });
   MATS.bulb = new THREE.MeshBasicMaterial({ color: 0xffe2a8 });
   MATS.poster = new THREE.MeshBasicMaterial({ map: posterTex, vertexColors: true, side: THREE.DoubleSide });
   MATS.lamp = new THREE.MeshBasicMaterial({ color: 0xfff0cf });
-  MATS.headliner = new THREE.MeshBasicMaterial({ map: TEX.ceiling, color: 0xfffdf4, vertexColors: true });
+  MATS.headliner = new THREE.MeshLambertMaterial({ map: TEX.ceiling, color: 0xfffdf4, vertexColors: true });
   // (cabin surfaces applied at the end of makeMats)
-  MATS.padTop = new THREE.MeshBasicMaterial({ color: 0xaa9c86, vertexColors: true });
-  MATS.dashFace = new THREE.MeshBasicMaterial({ color: 0xb2a691, vertexColors: true });
-  MATS.plastic = new THREE.MeshBasicMaterial({ color: 0x6e7078, vertexColors: true });
-  MATS.chrome = new THREE.MeshBasicMaterial({ color: 0x3a3a3e, vertexColors: true });
+  MATS.padTop = new THREE.MeshLambertMaterial({ color: 0xaa9c86, vertexColors: true });
+  MATS.dashFace = new THREE.MeshLambertMaterial({ color: 0xb2a691, vertexColors: true });
+  MATS.plastic = new THREE.MeshLambertMaterial({ color: 0x6e7078, vertexColors: true });
+  MATS.chrome = new THREE.MeshPhongMaterial({ shininess: 70, color: 0x3a3a3e, vertexColors: true });
   MATS.dialFace = new THREE.MeshBasicMaterial({ color: 0x0f1216, vertexColors: true });
-  MATS.vinyl = new THREE.MeshBasicMaterial({ color: 0x7a5a45, vertexColors: true });
+  MATS.vinyl = new THREE.MeshLambertMaterial({ color: 0x7a5a45, vertexColors: true });
   // procedural cabin surfaces: leather, carpet, ribbed rubber, perforated vinyl
   MATS.vinyl.map = cabinTex('leather', 1, 1); MATS.vinyl.color.setHex(0xfff2dc); MATS.vinyl.needsUpdate = true;
   MATS.dashFace.map = cabinTex('carpet', 1, 1); MATS.dashFace.color.setHex(0x6a6459); MATS.dashFace.needsUpdate = true;
   MATS.padTop.map = cabinTex('carpet', 1, 1); MATS.padTop.color.setHex(0x4a4640); MATS.padTop.needsUpdate = true;
   MATS.floor.map = cabinTex('rubber', 2, 6); MATS.floor.color.setHex(0x8a8a8a); MATS.floor.needsUpdate = true;
-  MATS.headliner.map = cabinTex('head', 3, 6); MATS.headliner.color.setHex(0xfffdf4); MATS.headliner.needsUpdate = true;
-  MATS.curtain = new THREE.MeshBasicMaterial({ map: cabinTex('curtain', 5, 2), color: 0xfffbee, vertexColors: true });
-  MATS.wheelRim = new THREE.MeshBasicMaterial({ color: 0x3f434a, vertexColors: true });
-  MATS.mirrorGlass = new THREE.MeshBasicMaterial({ color: 0x2b3036, vertexColors: true });
-  MATS.card = new THREE.MeshBasicMaterial({ color: 0xc6b9a4, vertexColors: true });
-  MATS.cardDeep = new THREE.MeshBasicMaterial({ color: 0xada192, vertexColors: true });
-  MATS.trimBrown = new THREE.MeshBasicMaterial({ color: 0xbdb2a0, vertexColors: true });
-  MATS.ceilShade = new THREE.MeshBasicMaterial({ color: 0xd8d1c2, vertexColors: true });
-  MATS.darkWarm = new THREE.MeshBasicMaterial({ color: 0xc8ab86, vertexColors: true });
+  MATS.headliner.map = cabinTex('head', 3, 6); MATS.headliner.color.setHex(0xe8e2d6); MATS.headliner.needsUpdate = true;
+  MATS.curtain = new THREE.MeshLambertMaterial({ map: cabinTex('curtain', 5, 2), color: 0xfffbee, vertexColors: true });
+  MATS.wheelRim = new THREE.MeshLambertMaterial({ color: 0x3f434a, vertexColors: true });
+  MATS.mirrorGlass = new THREE.MeshPhongMaterial({ shininess: 70, color: 0x2b3036, vertexColors: true });
+  MATS.card = new THREE.MeshLambertMaterial({ color: 0xc6b9a4, vertexColors: true });
+  MATS.cardDeep = new THREE.MeshLambertMaterial({ color: 0xada192, vertexColors: true });
+  MATS.trimBrown = new THREE.MeshLambertMaterial({ color: 0xbdb2a0, vertexColors: true });
+  MATS.ceilShade = new THREE.MeshLambertMaterial({ color: 0xd8d1c2, vertexColors: true });
+  MATS.darkWarm = new THREE.MeshLambertMaterial({ color: 0xc8ab86, vertexColors: true });
   MATS.handle = MATS.darkWarm;
   MATS.darkWarm.map = cabinTex('leather', 1, 1); MATS.darkWarm.needsUpdate = true;
   MATS.trimBrown.map = cabinTex('leather', 2, 2); MATS.trimBrown.needsUpdate = true;
-  MATS.card.map = cabinTex('head', 7, 7); MATS.card.needsUpdate = true;
+  { const tl = new THREE.TextureLoader();
+    tl.load('assets/tex/vinyl_beige512.jpg', t => {
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(2, 2);
+      MATS.card.map = t; MATS.card.color.setHex(0xffffff); MATS.card.needsUpdate = true;
+      MATS.cardDeep.map = t; MATS.cardDeep.color.setHex(0xd6cabc); MATS.cardDeep.needsUpdate = true;
+    }); }
   MATS.cardDeep.map = cabinTex('head', 7, 7); MATS.cardDeep.needsUpdate = true;
   MATS.ceilShade.map = cabinTex('head', 2, 4); MATS.ceilShade.needsUpdate = true;
   MATS.panel.color.setHex(0x5f594f); MATS.panel.needsUpdate = true;
   MATS.dark.map = cabinTex('leather', 2.5, 1.5); MATS.dark.needsUpdate = true;
   MATS.plastic.map = cabinTex('leather', 3, 2); MATS.plastic.needsUpdate = true;
-  MATS.sticker = new THREE.MeshBasicMaterial({ map: null, vertexColors: true });
-  MATS.tissue = new THREE.MeshBasicMaterial({ color: 0xf2efe6, vertexColors: true });
+  MATS.sticker = new THREE.MeshLambertMaterial({ map: null, vertexColors: true });
+  MATS.tissue = new THREE.MeshLambertMaterial({ color: 0xf2efe6, vertexColors: true });
 }
 
 
@@ -1559,7 +1573,7 @@ function buildCabin() {
   }
 
   // dark cap over the dash top (its own material, so the pillars can stay light)
-  MATS.dashCap = new THREE.MeshBasicMaterial({ map: cabinTex('carpet', 1, 1), color: 0x4e4942, vertexColors: true });
+  MATS.dashCap = new THREE.MeshLambertMaterial({ map: cabinTex('carpet', 1, 1), color: 0x4e4942, vertexColors: true });
   b.add('dashCap', box(1.50, 0.022, 0.34, 0.5), M(0, 1.148, -1.135));
   b.add('dashCap', box(1.50, 0.030, 0.05, 0.4), M(0, 1.132, -1.315, 0, 0.5, 0));   // chamfered front lip
   b.add('dashCap', box(1.50, 0.028, 0.04, 0.4), M(0, 1.126, -0.965, 0, -0.6, 0));  // chamfer at the screen edge
@@ -1603,9 +1617,13 @@ function buildCabin() {
       let l = 1.12 + 0.22 * wf;
       if (y > 1.92) l *= 1 + clamp((x + 0.76) / 1.52, 0, 1) * 0.46 - 0.04;   // headliner: brighter to the right window
       else if (y > 0.95) l *= 1 + (y - 0.95) * 0.30;                          // window band: light falls from above
-      const ao = Math.min(1, Math.max(0, (0.95 - Math.abs(x)) / 0.30)) * Math.max(0, (1.05 - y) / 0.55);
-      l *= 1 - 0.12 * ao;                              // baked AO, corners only, max 22%
-      l = Math.max(0.86, l);                           // nothing below the light floor
+      // junction AO: 35% at every cabin edge, fading out over 15 cm
+      const dEdge = Math.min(
+        C.halfW - Math.abs(x), y - C.floorY, C.roofY - y,
+        z - C.front, C.rear - z,
+        Math.abs(z + 1.05) * (Math.abs(x) > 0.42 ? 1.0 : 1.7));
+      l *= 1 - 0.35 * Math.max(0, 1 - Math.max(0, dEdge) / 0.15);
+      l = Math.max(0.60, l);                           // nothing below the light floor
       if (y > 0.95 && y < 1.35 && z < -0.95) l *= 1 - 0.12 * clamp((z + 1.36) / 0.42, 0, 1) * clamp((1.35 - y) / 0.25, 0, 1);
       // the dash top stays dark: a real microbus has a dark cap over a light cabin
       if (y > 1.00 && y < 1.32 && z < -0.88 && !(x > -0.66 && x < -0.16)) l *= 0.42;
