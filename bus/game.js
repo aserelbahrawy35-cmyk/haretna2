@@ -233,7 +233,7 @@ function makeMats() {
   MATS.glass = new THREE.MeshBasicMaterial({ color: 0x9fb3c0, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
   MATS.sign = new THREE.MeshBasicMaterial({ map: null, vertexColors: true, transparent: false });
   MATS.dark = new THREE.MeshBasicMaterial({ color: 0x14181c, vertexColors: true });
-  MATS.road = new THREE.MeshBasicMaterial({ map: TEX.asphalt, color: 0xc9c6ba, vertexColors: true });
+  MATS.road = new THREE.MeshBasicMaterial({ map: TEX.asphalt, color: 0xa2a29b, vertexColors: true });
   MATS.fabricR = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x9c3232, vertexColors: true });
   MATS.fabricB = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x2f4f7c, vertexColors: true });
   MATS.seatA = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x8d8878, vertexColors: true });
@@ -637,7 +637,7 @@ function bakeInto(geo, key1, k1, key2, k2, amb, opts = {}) {
   const p = geo.attributes.position, n = geo.attributes.normal;
   const col = new Float32Array(p.count * 3);
   const minY = opts.minY ?? -1, maxY = opts.maxY ?? 3;
-  const jit = opts.jitter || 0, gs = opts.groundShade, neutral = !!opts.neutral;
+  const jit = opts.jitter || 0, gs = opts.groundShade, neutral = !!opts.neutral, asl = opts.awningShade;
   for (let i = 0; i < p.count; i++) {
     _n.set(n.getX(i), n.getY(i), n.getZ(i)).normalize();
     let l = amb;
@@ -651,6 +651,19 @@ function bakeInto(geo, key1, k1, key2, k2, amb, opts = {}) {
       let t = clamp((p.getX(i) - gs.x0) / (gs.x1 - gs.x0), 0, 1);
       t = t * t * (3 - 2 * t);                       // soft edge, flat inside the shadow
       l *= gs.min + (1 - gs.min) * t;
+    }
+    if (asl) {                                       // shade thrown by the shop awnings
+      const vx = p.getX(i), vz = p.getZ(i);
+      let f = 1;
+      for (let a = 0; a < asl.length; a++) {
+        const q = asl[a];
+        if (vz < q.z0 || vz > q.z1 || vx < q.lo || vx > q.hi) continue;
+        const t = (vx - q.lo) / (q.hi - q.lo);
+        const d = q.wall > (q.lo + q.hi) / 2 ? 1 - t : t;      // 0 at the wall, 1 at the awning tip
+        const edge = Math.min(1, Math.min(vz - q.z0, q.z1 - vz) * 5);
+        f = Math.min(f, 1 - 0.30 * Math.pow(d, 0.75) * edge);
+      }
+      l *= f;
     }
     l = clamp(l, opts.floorL ?? 0.42, 1.22);
     const tint = opts.tint;
@@ -1637,7 +1650,7 @@ function makeBlock(idx) {
   // road + pavements + kerbs
   b.add('asphalt', plane(6.6, BLOCK, 2.6, 1, 1, 8, 64), M(0, 0.001, 0, 0, -Math.PI / 2));
   for (const sgn of [-1, 1]) {
-    b.add('paving', plane(2.9, BLOCK, 1.2, 1, 1, 4, 40), M(sgn * 4.75, 0.152, 0, 0, -Math.PI / 2));
+    b.add('paving', plane(2.9, BLOCK, 1.2, 1, 1, 10, 80), M(sgn * 4.75, 0.152, 0, 0, -Math.PI / 2));
     b.add('paving', box(2.9, 0.16, BLOCK, 1.2), M(sgn * 4.75, 0.07, 0));
     // kerb made of separate stones: each one its own height and lean, a few cracked or sunk
     for (let kz = -BLOCK / 2; kz < BLOCK / 2 - 0.1; kz += 2.0) {
@@ -1670,11 +1683,16 @@ function makeBlock(idx) {
   }
 
   // buildings
+  const awnList = [];
   for (const sgn of [-1, 1]) {
     let z = -BLOCK / 2;
+    let prevW = 0, prevF = 0;
     while (z < BLOCK / 2 - 3) {
-      const w = 6 + Math.random() * 4.5;
-      const floors = 2 + Math.floor(Math.random() * 4);
+      let w = 5 + Math.random() * 6;                       // 5 .. 11 m frontage
+      if (Math.abs(w - prevW) < 1.2) w = clamp(w + 1.7, 5, 11);
+      let floors = 4 + Math.floor(Math.random() * 6);      // 4 .. 9 floors
+      if (floors === prevF) floors = floors >= 9 ? 8 : floors + 1;
+      prevW = w; prevF = floors;
       const gh = 3.5, fh = 2.9;
       const h = gh + floors * fh;
       const zc = z + w / 2;
@@ -1690,24 +1708,24 @@ function makeBlock(idx) {
       const depth = 7;
       const mtile = mat === 'brick' ? 1.6 : 2.2;
       const sw0 = w - 0.7, rcy = 2.58, rec = 1.2;
-      // upper floors: one solid mass above the shop band
-      b.add(mat, box(depth, h - gh, w, mtile), M(face + sgn * depth / 2, gh + (h - gh) / 2, zc));
+      const ryF = sgn > 0 ? -Math.PI / 2 : Math.PI / 2;
+      const cant = rnd(0.40, 0.80);            // the upper floors lean out over the shop
+      const rev = 0.11;                        // window recess depth
+      const mf = face - sgn * (cant - rev);    // mass face: glass sits on it
+      const uf = mf - sgn * rev;               // outer face of the facade skin
+      const skX = uf + sgn * rev / 2;
+
+      // upper mass, set back behind the skin so every window has a real reveal
+      b.add(mat, box(depth + cant - rev, h - gh, w, mtile),
+        M(face + sgn * (depth - cant + rev) / 2, gh + (h - gh) / 2, zc));
+      // soffit under the overhang
+      b.add(mat, box(cant, 0.18, w, 1.2), M(face - sgn * cant / 2, gh - 0.09, zc));
       // ground floor: two piers + a lintel, so the shop has a real opening, plus a deep back wall
       b.add(mat, box(rec, gh, 0.35, mtile), M(face + sgn * rec / 2, gh / 2, zc - sw0 / 2 - 0.175));
       b.add(mat, box(rec, gh, 0.35, mtile), M(face + sgn * rec / 2, gh / 2, zc + sw0 / 2 + 0.175));
       b.add(mat, box(rec, gh - rcy, sw0, mtile), M(face + sgn * rec / 2, rcy + (gh - rcy) / 2, zc));
       b.add('panel', box(0.3, gh, sw0, 2.0), M(face + sgn * (rec + 0.15), gh / 2, zc));
       b.add('panel', box(rec, 0.07, sw0, 2.0), M(face + sgn * rec / 2, rcy - 0.035, zc));
-      b.add('paving', plane(rec, sw0, 0.9), M(face + sgn * rec / 2, PAVE + 0.014, zc, 0, -Math.PI / 2));
-      // roof parapet
-      b.add(mat, box(0.25, 0.5, w, 1.6), M(face - sgn * 0.1, h + 0.25, zc));
-      // photographic facade above the shop band
-      const fac = 'facade' + (1 + ((Math.random() * 3) | 0));
-      const fh2 = h - gh;
-      const fg = new THREE.PlaneGeometry(w, fh);
-      const fuv = fg.attributes.uv;
-      for (let k = 0; k < fuv.count; k++) fuv.setXY(k, fuv.getX(k) * (w / 4.0), fuv.getY(k) * (fh2 / 6.0));
-      b.add(fac, fg, M(face - sgn * 0.045, gh + fh2 / 2, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
       // ---- shopfront: a rolling shutter, or an open shop with a real recess and goods ----
       const sw = w - 0.7;
       const ry = sgn > 0 ? -Math.PI / 2 : Math.PI / 2;
@@ -1739,74 +1757,97 @@ function makeBlock(idx) {
         }
         b.add('carton', box(0.4, 0.34, 0.34, 0.4), M(face - sgn * 0.75, PAVE + 0.17, zc + rnd(-sw / 3, sw / 3), rnd(-0.4, 0.4)));
       }
-      // air conditioner + its drip pipe, and the cable run along the facade
-      if (Math.random() < 0.6) {
-        const ax = face - sgn * 0.32, ay = gh + 0.6 + ((Math.random() * Math.max(1, floors - 1)) | 0) * fh, az = zc + rnd(-w / 3, w / 3);
-        b.add('panel', box(0.52, 0.42, 0.74, 0.6), M(ax, ay, az));
-        b.add('metal', box(0.06, 0.06, 0.06, 0.4), M(ax - sgn * 0.1, ay - 0.55, az));
+      // ---- upper facade: a skin with real openings; the glass sits 11 cm inside ----
+      const nW = Math.max(1, Math.round(w / 2.6));
+      const ww = Math.min(1.25, (w - 0.7) / nW - 0.42);
+      const gapW = (w - nW * ww) / (nW + 1);
+      const shutPat = Math.random();                       // per-building shutter habit
+      for (let f = 0; f < floors; f++) {
+        const fy = gh + f * fh;
+        const y0 = fy + 0.95, wh = 1.35;
+        b.add(mat, box(rev, 0.95, w, mtile), M(skX, fy + 0.475, zc));                    // spandrel below
+        b.add(mat, box(rev, fh - 0.95 - wh, w, mtile), M(skX, y0 + wh + (fh - 0.95 - wh) / 2, zc)); // band above
+        for (let i = 0; i <= nW; i++)                                                     // piers between openings
+          b.add(mat, box(rev, wh, gapW, mtile), M(skX, y0 + wh / 2, zc - w / 2 + i * (ww + gapW) + gapW / 2));
+        for (let i = 0; i < nW; i++) {
+          const wz = zc - w / 2 + gapW + i * (ww + gapW) + ww / 2;
+          b.add('road', plane(ww, wh, 0.8), M(mf - sgn * 0.01, y0 + wh / 2, wz, ryF));    // glass in the reveal
+          if (Math.random() < shutPat * 0.8) {                                            // wooden shutters, half open
+            b.add('wood', box(0.035, wh * 0.5, ww * 0.44, 0.4), M(uf - sgn * 0.035, y0 + wh * 0.26, wz - ww * 0.25));
+            b.add('wood', box(0.035, wh * 0.5, ww * 0.44, 0.4), M(uf - sgn * 0.035, y0 + wh * 0.26, wz + ww * 0.25));
+          }
+        }
+        b.add('plaster', box(0.10, 0.10, w, 1.2), M(uf - sgn * 0.05, fy + 0.30, zc));      // floor band
+        if (Math.random() < 0.38)                                                          // split AC box
+          b.add('panel', box(0.34, 0.40, 0.62, 0.5), M(uf - sgn * 0.26, fy + 1.95, zc + rnd(-w / 3, w / 3)));
       }
-      b.add('metal', box(0.035, 0.035, w, 0.5), M(face - sgn * 0.2, 3.62, zc));
-      // awning over some shops
-      if (Math.random() < 0.45) {
-        const aw = w - 1.0;
-        const ag = new THREE.PlaneGeometry(1.35, aw);
+      // cable run along the facade
+      b.add('metal', box(0.035, 0.035, w, 0.5), M(uf - sgn * 0.20, 3.62, zc));
+      // ---- balconies that actually stick out (0.6-0.9 m, 1 m rail, 10 cm thick) ----
+      const bpat = Math.floor(Math.random() * 3);        // 0 every floor, 1 alternate, 2 one side only
+      const bd = rnd(0.62, 0.92);
+      for (let f = 0; f < floors; f++) {
+        if (bpat === 1 && f % 2) continue;
+        if (bpat === 2 && f % 3 === 1) continue;
+        if (Math.random() < 0.16) continue;
+        const by = gh + f * fh + 0.02;
+        const bw = bpat === 2 ? w * 0.46 : w - 0.9;
+        const bz = bpat === 2 ? zc + (Math.random() < 0.5 ? -1 : 1) * (w - bw) / 2 : zc;
+        const bx = uf - sgn * bd / 2;
+        b.add(mat, box(bd, 0.13, bw, 1.4), M(bx, by + 0.065, bz));                        // slab
+        b.add(mat, box(0.10, 0.92, bw, 1.4), M(uf - sgn * (bd - 0.05), by + 0.56, bz));    // balustrade
+        b.add('metal', box(0.13, 0.06, bw + 0.06, 0.6), M(uf - sgn * (bd - 0.05), by + 1.05, bz)); // handrail
+        for (const s2 of [-1, 1]) {
+          b.add(mat, box(bd, 0.92, 0.10, 1.4), M(bx, by + 0.56, bz + s2 * (bw / 2 - 0.05)));
+          b.add('metal', box(bd, 0.06, 0.12, 0.6), M(bx, by + 1.05, bz + s2 * (bw / 2 - 0.05)));
+        }
+        if (Math.random() < 0.30)                                                         // roofed balcony
+          b.add(mat, box(bd + 0.14, 0.10, bw + 0.14, 1.4), M(bx, by + fh - 0.20, bz));
+        if (Math.random() < 0.42) {                                                       // washing on the rail
+          for (let li = 0; li < 3; li++) {
+            if (Math.random() < 0.3) continue;
+            const lw = rnd(0.16, 0.34), lh = rnd(0.26, 0.50);
+            b.add(li === 1 ? 'carton' : 'fabricR', box(0.02, lh, lw, 0.4),
+              M(uf - sgn * (bd - 0.10), by + 0.55 - lh / 2, bz - bw / 2 + 0.3 + li * ((bw - 0.6) / 3), 0, 0, 0.05));
+          }
+        }
+      }
+      // ---- roof: parapet of its own height, stair head, tanks on stands, rebar ----
+      const ph = rnd(0.32, 1.15);
+      b.add(mat, box(0.12, ph, w, 1.2), M(mf - sgn * 0.06, h + ph / 2, zc));
+      for (const s2 of [-1, 1])
+        b.add(mat, box(depth + cant - rev, ph, 0.12, 1.2),
+          M(face + sgn * (depth - cant + rev) / 2, h + ph / 2, zc + s2 * (w / 2 - 0.06)));
+      b.add(mat, box(0.12, ph, w, 1.2), M(face + sgn * (depth - 0.06), h + ph / 2, zc));
+      const shz = zc + rnd(-w / 5, w / 5);
+      b.add(mat, box(2.2, 2.3, 2.6, 1.6), M(face + sgn * depth * 0.40, h + 1.15, shz));   // stair head
+      b.add(mat, box(2.4, 0.12, 2.8, 1.6), M(face + sgn * depth * 0.40, h + 2.36, shz));
+      const nt = Math.random() < 0.5 ? 2 : 1;
+      for (let t = 0; t < nt; t++) {
+        const tx = face + sgn * rnd(1.4, depth - 1.8), tz = zc + rnd(-w / 2 + 1, w / 2 - 1);
+        b.add('metal', box(0.92, 0.06, 0.92, 0.6), M(tx, h + 0.36, tz));
+        for (const s2 of [-1, 1]) b.add('metal', box(0.07, 0.36, 0.07, 0.4), M(tx + s2 * 0.30, h + 0.18, tz));
+        b.add('metal', new THREE.CylinderGeometry(0.40, 0.40, 0.82, 8), M(tx, h + 0.82, tz));
+      }
+      if (Math.random() < 0.55) for (let i = 0; i < 4; i++)
+        b.add('metal', new THREE.CylinderGeometry(0.012, 0.012, 0.85, 3), M(mf - sgn * 0.20, h + 0.42, zc - w / 2 + 0.5 + i * 0.5));
+      if (Math.random() < 0.5) b.add('metal', new THREE.CylinderGeometry(0.32, 0.32, 0.06, 10), M(face + sgn * 2.4, h + 1.6, zc + rnd(-2, 2), 0, 0.9, 0));
+      // ---- awning over the pavement, 1.2-1.8 m out, with the shade it throws ----
+      if (Math.random() < 0.5) {
+        const ap = rnd(1.2, 1.8), aw = w - 0.9;
+        const ag = new THREE.PlaneGeometry(ap, aw);
         const auv = ag.attributes.uv;
         for (let k = 0; k < auv.count; k++) auv.setXY(k, auv.getX(k) * 2.4, auv.getY(k) * (aw / 0.55));
         ag.rotateX(-Math.PI / 2);
-        ag.rotateZ(sgn * 0.30);
-        b.add('awning', ag, M(face - sgn * 0.66, 2.68, zc));
-        b.add('metal', box(0.04, 0.04, aw, 0.6), M(face - sgn * 1.28, 2.42, zc));
+        ag.rotateZ(sgn * 0.20);
+        b.add('awning', ag, M(face - sgn * ap / 2, 2.70, zc));
+        b.add('metal', box(0.04, 0.04, aw, 0.6), M(face - sgn * (ap - 0.06), 2.44, zc));
+        const ax0 = Math.min(face, face - sgn * ap), ax1 = Math.max(face, face - sgn * ap);
+        awnList.push({ lo: ax0, hi: ax1, wall: face, z0: zc - aw / 2, z1: zc + aw / 2 });
       }
       // sign board
       const cell = (Math.random() * SHOPS.length) | 0;
       b.add('sign', signQuad(w - 0.5, 1.0, cell, sgn < 0), M(face - sgn * 0.08, 3.05, zc, sgn > 0 ? -Math.PI / 2 : Math.PI / 2));
-      // windows on every upper floor: dark glass, metal frame, shutters, the odd AC
-      const ryF = sgn > 0 ? -Math.PI / 2 : Math.PI / 2;
-      for (let f = 0; f < floors; f++) {
-        const wy = gh + 1.45 + f * fh;
-        const nWin = Math.max(2, Math.round(w / 2.7));
-        for (let wi = 0; wi < nWin; wi++) {
-          if (Math.random() < 0.10) continue;
-          const wz = zc - w / 2 + (w / nWin) * (wi + 0.5);
-          const ww = 0.82, wh = 1.20, xg = face - sgn * 0.10;
-          b.add('road', plane(ww, wh, 0.8), M(xg, wy, wz, ryF));                       // glass
-          b.add('metal', box(0.07, wh + 0.12, 0.06, 0.4), M(xg - sgn * 0.03, wy, wz - ww / 2));
-          b.add('metal', box(0.07, wh + 0.12, 0.06, 0.4), M(xg - sgn * 0.03, wy, wz + ww / 2));
-          b.add('metal', box(0.07, 0.06, ww + 0.12, 0.4), M(xg - sgn * 0.03, wy + wh / 2, wz));
-          b.add('metal', box(0.07, 0.06, ww + 0.12, 0.4), M(xg - sgn * 0.03, wy - wh / 2, wz));
-          if (Math.random() < 0.5) {                                                   // shutters, half open
-            b.add('wood', box(0.035, wh * 0.55, ww * 0.46, 0.4), M(xg - sgn * 0.08, wy + wh * 0.22, wz - ww * 0.24));
-            b.add('wood', box(0.035, wh * 0.55, ww * 0.46, 0.4), M(xg - sgn * 0.08, wy + wh * 0.22, wz + ww * 0.24));
-          }
-          if (Math.random() < 0.16) b.add('panel', box(0.30, 0.38, 0.46, 0.5), M(xg - sgn * 0.22, wy - wh / 2 - 0.32, wz + rnd(-0.25, 0.25)));
-        }
-        b.add('plaster', box(0.10, 0.10, w, 1.2), M(face - sgn * 0.05, gh + 0.32 + f * fh, zc));  // floor band
-      }
-
-      // real balconies on some floors (depth that the photo cannot give)
-      for (let f = 0; f < floors; f++) {
-        if (Math.random() > 0.34) continue;
-        const y = gh + 0.55 + f * fh;
-        b.add(mat, box(0.95, 0.13, w - 1.1, 1.6), M(face - sgn * 0.48, y, zc));
-        for (let r = 0; r < 3; r++) b.add('metal', box(0.05, 0.92, w - 1.2, 0.6), M(face - sgn * (0.92 - r * 0.30), y + 0.50, zc));
-        b.add('metal', box(0.95, 0.06, 0.05), M(face - sgn * 0.48, y + 0.95, zc - (w - 1.1) / 2));
-        b.add('metal', box(0.95, 0.06, 0.05), M(face - sgn * 0.48, y + 0.95, zc + (w - 1.1) / 2));
-        if (Math.random() < 0.55) {                       // washing on the balcony rail
-          for (let li = 0; li < 3; li++) {
-            if (Math.random() < 0.3) continue;
-            const lw = rnd(0.16, 0.34), lh = rnd(0.28, 0.55);
-            b.add(li === 1 ? 'carton' : 'fabricR', box(0.02, lh, lw, 0.4),
-              M(face - sgn * 0.78, y + 0.52 - lh / 2 + 0.42, zc - (w - 1.4) / 2 + li * ((w - 1.4) / 3), 0, 0, 0.05));
-          }
-        }
-      }
-      // roof clutter: tank, dish, rebar
-      if (Math.random() < 0.7) b.add('metal', new THREE.CylinderGeometry(0.35, 0.35, 0.75, 8), M(face + sgn * 1.4, h + 0.85, zc + rnd(-1.5, 1.5)));
-      if (Math.random() < 0.6) b.add('metal', new THREE.CylinderGeometry(0.32, 0.32, 0.06, 10), M(face + sgn * 2.4, h + 1.5, zc + rnd(-2, 2), 0, 0.9, 0));
-      if (Math.random() < 0.5) for (let i = 0; i < 4; i++) {
-        const g2 = new THREE.CylinderGeometry(0.012, 0.012, 0.9, 3);
-        b.add('metal', g2, M(face - sgn * 0.25, h + 0.45, zc - w / 2 + 0.4 + i * 0.5));
-      }
       z += w + 0.35;
     }
   }
@@ -1942,9 +1983,10 @@ function makeBlock(idx) {
       bakeInto(geo, key1, 0.46, key2, 0.18, 1.06, {
         floorL: 0.62, jitter: name === 'asphalt' ? 0.012 : 0.01,
         tint: name === 'paving' ? [0.78, 0.77, 0.74] : undefined,
+        awningShade: name === 'paving' ? awnList : null,
         groundShade: { x0: -1.2, x1: 2.0, min: 0.50 }
       });
-    } else bakeInto(geo, key1, 0.78, key2, 0.22, 0.34, { floorL: 0.34, jitter: 0.035, perBuilding: true });
+    } else bakeInto(geo, key1, 0.78, key2, 0.22, 0.38, { floorL: 0.36, jitter: 0.035, perBuilding: true });
   });
   const veh = placeVehicles(idx);
   if (veh) g.add(veh);
