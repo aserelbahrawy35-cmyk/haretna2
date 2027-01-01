@@ -111,6 +111,24 @@ function loadSky() {
 }
 applyQuality(QNAME);
 const camera = new THREE.PerspectiveCamera(68, 1, 0.04, 240);
+window.__probe = (nx, ny) => {
+  const rc = new THREE.Raycaster();
+  rc.setFromCamera(new THREE.Vector2(nx, ny), camera);
+  const hits = rc.intersectObjects(scene.children, true).filter(h => h.object.visible && h.object.isMesh);
+  return hits.slice(0, 4).map(h => {
+    const g = h.object.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const c = g.boundingBox.getCenter(new THREE.Vector3());
+    const wp = h.object.getWorldPosition(new THREE.Vector3());
+    return { d: Number(h.distance.toFixed(2)), v: g.attributes.position.count,
+             col: (h.object.material && h.object.material.color) ? h.object.material.color.getHexString() : '',
+             mat: (h.object.material && h.object.material.type) || '',
+             nm: h.object.name || '',
+             lc: [Number(c.x.toFixed(2)), Number(c.y.toFixed(2)), Number(c.z.toFixed(2))],
+             wp: [Number(wp.x.toFixed(2)), Number(wp.y.toFixed(2)), Number(wp.z.toFixed(2))],
+             hit: [Number(h.point.x.toFixed(2)), Number(h.point.y.toFixed(2)), Number(h.point.z.toFixed(2))] };
+  });
+};
 
 const sun = new THREE.DirectionalLight(0xfff1d8, 2.35);
 sun.position.set(6, 12, -8);
@@ -343,7 +361,8 @@ function makeMats() {
   MATS.mirrorGlass = new THREE.MeshPhongMaterial({ shininess: 70, color: 0x2b3036, vertexColors: true });
   MATS.card = new THREE.MeshLambertMaterial({ color: 0xe8dccc, vertexColors: true });
   MATS.cardLine = new THREE.MeshLambertMaterial({ color: 0x97907f, vertexColors: true });
-  MATS.vinylPanel = new THREE.MeshLambertMaterial({ color: 0xa89c8c, vertexColors: true });
+  MATS.vinylPanel = new THREE.MeshLambertMaterial({ color: 0x979085, vertexColors: true });
+  MATS.vinylEdge = new THREE.MeshLambertMaterial({ color: 0x7a7468, vertexColors: true });
   MATS.bead = new THREE.MeshPhongMaterial({ color: 0x1e4fa8, shininess: 95 });
   MATS.lampOn = new THREE.MeshBasicMaterial({ color: 0xffffff });
   MATS.cardTop = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
@@ -1196,8 +1215,8 @@ function buildCabin() {
     // front header: slopes from the top of the windscreen up to the roof
     const hz0 = -1.38, hz1 = zA, hy0 = 2.00, hy1 = C.roofY;
     const hl = Math.hypot(hz1 - hz0, hy1 - hy0);
-    b.add('lampOn', box(0.180, 0.018, 0.090, 0.5), M(0, C.roofY - 0.020, 0.90));
-    { const dl = new THREE.PointLight(0xfff3dc, 0.5, 2.5, 2); dl.position.set(0, C.roofY - 0.06, 0.90); van.add(dl); }
+    b.add('lampOn', box(0.180, 0.018, 0.090, 0.5), M(0, C.roofY - 0.020, 0.35));
+    { const dl = new THREE.PointLight(0xfff3dc, 0.5, 2.5, 2); dl.position.set(0, C.roofY - 0.06, 0.35); van.add(dl); }
     for (let ri = 0; ri < 3; ri++) b.add('headliner', box(2 * HW - 0.04, 0.015, 0.030, 1.0), M(0, C.roofY - 0.014, -0.15 + ri * 1.05));
     b.add('headliner', box(2 * HW, 0.03, hl + 0.02, 1.0),
       M(0, mid(hy0, hy1), mid(hz0, hz1), 0, -Math.atan2(hy1 - hy0, hz1 - hz0), 0));
@@ -1439,8 +1458,9 @@ function buildCabin() {
       b.add('card', box(0.035, 0.060, 0.40, 0.5), M(FX - sg * 0.0175, 1.150, -0.58));     // armrest 400x60, 35 proud
       b.add('cardTop', box(0.035, 0.007, 0.40, 0.5), M(FX - sg * 0.0175, 1.183, -0.58));   // its top edge, 10% lighter
       // pocket: 66 cm wide, 22 cm tall, with a raised lip
-      b.add('vinylPanel', box(0.012, 0.250, 0.350, 0.5), M(FX - sg * 0.006, 0.980, -0.62)); // vinyl panel, 30% darker, 4 mm proud
-      for (let gi = 0; gi < 17; gi++) b.add('panel', box(0.006, 0.240, 0.002, 0.3), M(FX - sg * 0.012, 0.980, -0.78 + gi * 0.020));  // grooves 2 wide, 3 deep
+      b.add('vinylEdge', box(0.008, 0.262, 0.612, 0.5), M(FX - sg * 0.004, 1.270, -0.38));   // raised edge around the block
+      b.add('vinylPanel', box(0.012, 0.250, 0.600, 0.5), M(FX - sg * 0.007, 1.270, -0.38));  // big colour block, 35% darker
+
       b.add('cardDeep', box(0.020, 0.026, 0.350, 0.5), M(FX - sg * 0.010, 0.610, -0.62)); // pocket lip, 10 proud, 150 above the floor
     }
     // dash top pad + trim so the dash reads as a moulded part, not a black shape
