@@ -2040,10 +2040,10 @@ class Human {
           m.map.minFilter = THREE.LinearFilter;
           m.map.needsUpdate = true;
         }
-        if (nm.indexOf('opacity') >= 0) tint.multiplyScalar(0.5);
+        if (nm.indexOf('opacity') >= 0) tint.multiplyScalar(0.45);
         o.material = new THREE.MeshLambertMaterial({
           map: m.map || null, color: tint,
-          alphaTest: Math.max(m.alphaTest || 0, m.transparent ? 0.5 : 0, nm.indexOf('opacity') >= 0 ? 0.45 : 0), transparent: false, side: m.side
+          alphaTest: Math.max(m.alphaTest || 0, m.transparent ? 0.5 : 0, nm.indexOf('opacity') >= 0 ? 0.62 : 0), transparent: false, side: m.side
         });
       }
     });
