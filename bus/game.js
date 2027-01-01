@@ -216,17 +216,27 @@ function cabinTex(kind, rx, ry) {
   const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
   const x = c.getContext('2d');
   if (kind === 'leather') {
-    x.fillStyle = '#8a6a4e'; x.fillRect(0, 0, S, S);
-    for (let i = 0; i < 5200; i++) {
-      const r = Math.random() * 1.0 + 0.3;
-      x.fillStyle = 'rgba(' + (150 + Math.random() * 34 | 0) + ',' + (124 + Math.random() * 28 | 0) + ',' + (96 + Math.random() * 24 | 0) + ',0.30)';
-      x.beginPath(); x.arc(Math.random() * S, Math.random() * S, r, 0, 7); x.fill();
+    // soft, low-contrast grain: many small marks, never big blotches
+    x.fillStyle = '#d8c0a4'; x.fillRect(0, 0, S, S);
+    for (let i2 = 0; i2 < 5200; i2++) {
+      const r2 = 0.9 + Math.random() * 1.3;
+      const up = Math.random() < 0.5;
+      x.fillStyle = up ? 'rgba(255,246,230,0.055)' : 'rgba(120,96,70,0.055)';
+      x.beginPath(); x.arc(Math.random() * S, Math.random() * S, r2, 0, 7); x.fill();
     }
-    for (let i = 0; i < 2200; i++) {
-      x.fillStyle = 'rgba(104,80,58,0.22)';
-      x.fillRect(Math.random() * S, Math.random() * S, 1.1, 1.1);
+    // two thin, light panel seams
+    x.fillStyle = 'rgba(255,250,238,0.30)';
+    x.fillRect(0, Math.round(S / 3), S, 1); x.fillRect(0, Math.round(2 * S / 3), S, 1);
+    x.fillStyle = 'rgba(120,96,70,0.10)';
+    x.fillRect(0, Math.round(S / 3) + 1, S, 1); x.fillRect(0, Math.round(2 * S / 3) + 1, S, 1);
+    // dirt: 8% max, a couple of small patches only
+    for (let k = 0; k < 3; k++) {
+      const cx2 = Math.random() * S, cy2 = Math.random() * S, rr2 = 10 + Math.random() * 14;
+      const g3 = x.createRadialGradient(cx2, cy2, 0, cx2, cy2, rr2);
+      g3.addColorStop(0, 'rgba(96,74,52,0.08)'); g3.addColorStop(1, 'rgba(96,74,52,0)');
+      x.fillStyle = g3; x.beginPath(); x.arc(cx2, cy2, rr2, 0, 7); x.fill();
     }
-  } else if (kind === 'curtain') {
+    } else if (kind === 'curtain') {
     x.fillStyle = '#e9e0c9'; x.fillRect(0, 0, S, S);
     x.strokeStyle = 'rgba(150,124,96,0.30)'; x.lineWidth = 1;
     for (let i = 0; i < S; i += 32) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, S); x.stroke(); }
@@ -239,13 +249,17 @@ function cabinTex(kind, rx, ry) {
     cg.addColorStop(0, 'rgba(255,255,255,0.10)'); cg.addColorStop(1, 'rgba(120,100,80,0.10)');
     x.fillStyle = cg; x.fillRect(0, 0, S, S);
   } else if (kind === 'carpet') {
-    x.fillStyle = '#2f2b27'; x.fillRect(0, 0, S, S);
-    for (let i = 0; i < 8000; i++) {
-      x.fillStyle = 'rgba(' + (54 + Math.random() * 44 | 0) + ',' + (49 + Math.random() * 38 | 0) + ',' + (43 + Math.random() * 32 | 0) + ',0.7)';
-      x.fillRect(Math.random() * S, Math.random() * S, 1.7, 1.7);
+    x.fillStyle = '#b3aa9c'; x.fillRect(0, 0, S, S);
+    for (let i2 = 0; i2 < 4200; i2++) {
+      const r2 = 0.9 + Math.random() * 1.2;
+      const up = Math.random() < 0.5;
+      x.fillStyle = up ? 'rgba(255,250,240,0.05)' : 'rgba(96,88,76,0.05)';
+      x.beginPath(); x.arc(Math.random() * S, Math.random() * S, r2, 0, 7); x.fill();
     }
+    x.fillStyle = 'rgba(255,252,244,0.26)'; x.fillRect(0, Math.round(S * 0.42), S, 1);
+    x.fillStyle = 'rgba(90,82,70,0.10)'; x.fillRect(0, Math.round(S * 0.42) + 1, S, 1);
   } else if (kind === 'rubber') {
-    x.fillStyle = '#23252a'; x.fillRect(0, 0, S, S);
+    x.fillStyle = '#4a4d54'; x.fillRect(0, 0, S, S);
     for (let i = 0; i < S; i += 12) {
       x.fillStyle = 'rgba(255,255,255,0.06)'; x.fillRect(0, i, S, 4);
       x.fillStyle = 'rgba(0,0,0,0.38)'; x.fillRect(0, i + 7, S, 3);
@@ -277,6 +291,7 @@ function makeMats() {
   basic('ceiling', TEX.ceiling);
   basic('floor', TEX.floor);
   basic('dash', TEX.dash);
+  MATS.dash.color.setHex(0x5c564c); MATS.dash.needsUpdate = true;
   basic('body', TEX.body);
   basic('shutter', TEX.shutter);
   basic('shop', TEX.shop);
@@ -287,7 +302,7 @@ function makeMats() {
   for (let i = 1; i <= 6; i++) basic('facade' + i, TEX['facade' + i]);
   MATS.glass = new THREE.MeshBasicMaterial({ color: 0x9fb3c0, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
   MATS.sign = new THREE.MeshBasicMaterial({ map: null, vertexColors: true, transparent: false });
-  MATS.dark = new THREE.MeshBasicMaterial({ color: 0x14181c, vertexColors: true });
+  MATS.dark = new THREE.MeshBasicMaterial({ color: 0xc6cad2, vertexColors: true });
   MATS.road = new THREE.MeshBasicMaterial({ map: TEX.asphalt, color: 0xa2a29b, vertexColors: true });
   MATS.fabricR = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x9c3232, vertexColors: true });
   MATS.fabricB = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x2f4f7c, vertexColors: true });
@@ -297,25 +312,29 @@ function makeMats() {
   MATS.bulb = new THREE.MeshBasicMaterial({ color: 0xffe2a8 });
   MATS.poster = new THREE.MeshBasicMaterial({ map: posterTex, vertexColors: true, side: THREE.DoubleSide });
   MATS.lamp = new THREE.MeshBasicMaterial({ color: 0xfff0cf });
-  MATS.headliner = new THREE.MeshBasicMaterial({ map: TEX.ceiling, color: 0xd3ccbe, vertexColors: true });
+  MATS.headliner = new THREE.MeshBasicMaterial({ map: TEX.ceiling, color: 0xfffdf4, vertexColors: true });
   // (cabin surfaces applied at the end of makeMats)
   MATS.padTop = new THREE.MeshBasicMaterial({ color: 0xaa9c86, vertexColors: true });
   MATS.dashFace = new THREE.MeshBasicMaterial({ color: 0xb2a691, vertexColors: true });
-  MATS.plastic = new THREE.MeshBasicMaterial({ color: 0x25272c, vertexColors: true });
+  MATS.plastic = new THREE.MeshBasicMaterial({ color: 0xd2d4dc, vertexColors: true });
   MATS.chrome = new THREE.MeshBasicMaterial({ color: 0xaeb4ba, vertexColors: true });
   MATS.dialFace = new THREE.MeshBasicMaterial({ color: 0x0f1216, vertexColors: true });
   MATS.vinyl = new THREE.MeshBasicMaterial({ color: 0x7a5a45, vertexColors: true });
   // procedural cabin surfaces: leather, carpet, ribbed rubber, perforated vinyl
-  MATS.vinyl.map = cabinTex('leather', 8, 4); MATS.vinyl.color.setHex(0xa8845f); MATS.vinyl.needsUpdate = true;
-  MATS.dashFace.map = cabinTex('carpet', 3, 1); MATS.dashFace.color.setHex(0x5f584e); MATS.dashFace.needsUpdate = true;
-  MATS.padTop.map = cabinTex('carpet', 4, 1); MATS.padTop.color.setHex(0x6b6357); MATS.padTop.needsUpdate = true;
+  MATS.vinyl.map = cabinTex('leather', 1, 1); MATS.vinyl.color.setHex(0xfff2dc); MATS.vinyl.needsUpdate = true;
+  MATS.dashFace.map = cabinTex('carpet', 1, 1); MATS.dashFace.color.setHex(0x6a6459); MATS.dashFace.needsUpdate = true;
+  MATS.padTop.map = cabinTex('carpet', 1, 1); MATS.padTop.color.setHex(0x4a4640); MATS.padTop.needsUpdate = true;
   MATS.floor.map = cabinTex('rubber', 2, 6); MATS.floor.color.setHex(0x8a8a8a); MATS.floor.needsUpdate = true;
-  MATS.headliner.map = cabinTex('head', 3, 6); MATS.headliner.color.setHex(0xd3ccbe); MATS.headliner.needsUpdate = true;
-  MATS.curtain = MATS.headliner;
+  MATS.headliner.map = cabinTex('head', 3, 6); MATS.headliner.color.setHex(0xfffdf4); MATS.headliner.needsUpdate = true;
+  MATS.curtain = new THREE.MeshBasicMaterial({ map: cabinTex('curtain', 5, 2), color: 0xfffbee, vertexColors: true });
   MATS.wheelRim = new THREE.MeshBasicMaterial({ color: 0x3f434a, vertexColors: true });
   MATS.mirrorGlass = new THREE.MeshBasicMaterial({ color: 0x2b3036, vertexColors: true });
-  MATS.darkWarm = new THREE.MeshBasicMaterial({ color: 0x3b2b21, vertexColors: true });
+  MATS.darkWarm = new THREE.MeshBasicMaterial({ color: 0xc8ab86, vertexColors: true });
   MATS.handle = MATS.darkWarm;
+  MATS.darkWarm.map = cabinTex('leather', 1, 1); MATS.darkWarm.needsUpdate = true;
+  MATS.panel.color.setHex(0xfff4de); MATS.panel.needsUpdate = true;
+  MATS.dark.map = cabinTex('leather', 2.5, 1.5); MATS.dark.needsUpdate = true;
+  MATS.plastic.map = cabinTex('leather', 3, 2); MATS.plastic.needsUpdate = true;
   MATS.sticker = new THREE.MeshBasicMaterial({ map: null, vertexColors: true });
   MATS.tissue = new THREE.MeshBasicMaterial({ color: 0xf2efe6, vertexColors: true });
 }
@@ -1449,20 +1468,13 @@ function buildCabin() {
   // ================= Egyptian microbus kit, all merged into the existing cabin meshes
   {
     // 1. curtain gathered on the right, over the sliding-door window
-    for (let i = 0; i < 9; i++) {
-      const zz = 1.10 + i * 0.092;
-      b.add('headliner', box(0.014, 0.74, 0.10, 0.5), M(FW - 0.055 - (i % 2) * 0.014, 1.46, zz, 0, 0, 0));
+    b.add('curtain', box(0.006, 0.78, 0.34, 0.6), M(FW - 0.030, 1.46, 1.70));
+    for (let i = 0; i < 8; i++) {
+      const zz = 1.525 + i * 0.0475;
+      b.add('curtain', box(0.011, 0.75, 0.032, 0.5), M(FW - 0.046 - (i % 2) * 0.009, 1.46, zz, 0, 0, 0));
     }
-    // solid backing behind the folds so no daylight shows between them
-    b.add('headliner', box(0.006, 0.78, 0.80, 0.6), M(FW - 0.033, 1.46, 1.47));
-    // curtain gathered at the front edge of the driver-side window too
-    for (let i = 0; i < 7; i++) {
-      const zz = -0.13 - i * 0.045;
-      b.add('headliner', box(0.012, 0.60 - (i % 3) * 0.03, 0.040, 0.5), M(FW - 0.046 - (i % 2) * 0.016, 1.47 - (i % 3) * 0.015, zz, 0, 0, 0));
-    }
-    b.add('headliner', box(0.006, 0.62, 0.30, 0.6), M(FW - 0.030, 1.47, -0.26));
-    b.add('headliner', box(0.012, 0.012, 0.34, 0.3), M(FW - 0.042, 1.780, -0.26));
-    b.add('headliner', box(0.018, 0.05, 0.30, 0.4), M(FW - 0.050, 1.42, -0.26));
+    b.add('metal', box(0.012, 0.012, 0.86, 0.3), M(FW - 0.05, 1.845, 1.47));
+    b.add('metal', box(0.012, 0.012, 0.36, 0.3), M(FW - 0.042, 1.812, 1.70));
     b.add('headliner', box(0.014, 0.014, 0.86, 0.3), M(FW - 0.05, 1.845, 1.47));
     b.add('metal', box(0.03, 0.05, 0.03, 0.3), M(FW - 0.05, 1.80, 1.09));
     b.add('metal', box(0.03, 0.05, 0.03, 0.3), M(FW - 0.05, 1.80, 1.86));
@@ -1507,7 +1519,7 @@ function buildCabin() {
   const key1 = new V3(0.85, 0.35, -0.40).normalize();
   b.build(van, (g) => {
     bakeInto(g, key1, 0.62, new V3(-0.2, 0.1, -1).normalize(), 0.20, 0.30, { floorL: 0.48 });
-    const p = g.attributes.position, col = g.attributes.color;
+    const p = g.attributes.position, col = g.attributes.color, NRM = g.attributes.normal;
     const OPEN = [
       [0.76, 0.62, 1.86, 0.70, 0.80],    // door: x fixed, z0..z1, y centre, y half
       [0.0, -1.44, -1.44, 1.52, 0.40],   // windshield: z fixed, x centre, x half, y half
@@ -1516,32 +1528,42 @@ function buildCabin() {
     ];
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      let best = 99;
+      let best = 99, bk = 0;
       for (let k = 0; k < OPEN.length; k++) {
         const o = OPEN[k];
         let d;
-        if (k < 2) { // plane with rect in the other two axes
+        if (k < 2) {
           const along = k === 0 ? clamp(z, o[1], o[2]) : clamp(x, -o[3], o[3]);
           const dy = Math.abs(y - (k === 0 ? 1.15 : 1.52)) - (k === 0 ? 0.78 : 0.40);
-          d = Math.hypot(Math.abs(x - o[0]) + (k === 0 ? Math.abs(z - along) : 0),
-                         Math.max(0, dy));
+          d = Math.hypot(Math.abs(x - o[0]) + (k === 0 ? Math.abs(z - along) : 0), Math.max(0, dy));
         } else {
           d = Math.hypot(Math.abs(x - o[0]), Math.max(0, Math.abs(y - 1.15) - 0.30));
         }
-        if (d < best) best = d;
+        if (d < best) { best = d; bk = k; }
       }
-      const f = clamp(1.08 - 0.50 * best, 0.46, 1.08);
-      // two interior lamps, baked: warm ceiling bulb over the cab and the one in the saloon
-      const dA = (x - 0.10) ** 2 + (y - 2.06) ** 2 + (z + 0.86) ** 2;
-      const dB = x * x + (y - C.roofY) ** 2 + (z - 1.55) ** 2;
-      const wm = 0.40 * Math.exp(-Math.min(dA, dB) / 3.4);
-      // cool daylight spilling in through the windscreen
-      const dC = (x - 0.15) ** 2 + (y - 1.50) ** 2 + (z + 1.50) ** 2;
-      const cl = 0.17 * Math.exp(-dC / 2.1);
-      const rr = f * (1 + wm * 1.10 + cl * 0.92);
-      const gg = f * (1 + wm * 1.00 + cl * 0.99);
-      const bb = f * (1 + wm * 0.80 + cl * 1.12);
-      col.setXYZ(i, col.getX(i) * rr, col.getY(i) * gg, col.getZ(i) * bb);
+      // the point on that opening this vertex faces
+      let ox, oy, oz;
+      if (bk === 0) { ox = 0.76; oy = 1.15; oz = clamp(z, 0.62, 1.86); }
+      else if (bk === 1) { ox = clamp(x, -1.44, 1.44); oy = 1.52; oz = -1.44; }
+      else if (bk === 2) { ox = -0.76; oy = 1.15; oz = clamp(z, 0.45, 3.06); }
+      else { ox = 0.76; oy = 1.15; oz = clamp(z, 0.45, 3.06); }
+      const dx = ox - x, dy2 = oy - y, dz2 = oz - z;
+      const dl = Math.hypot(dx, dy2, dz2) || 0.001;
+      const facing = Math.max(0, (NRM.getX(i) * dx + NRM.getY(i) * dy2 + NRM.getZ(i) * dz2) / dl);
+      const near = Math.max(0, 1 - dl / 2.8);
+      const wf = 0.58 * facing + 0.42 * near;          // window light: faces that can see an opening
+      let l = 1.12 + 0.22 * wf;
+      if (y > 1.92) l *= 1 + clamp((x + 0.76) / 1.52, 0, 1) * 0.46 - 0.04;   // headliner: brighter to the right window
+      else if (y > 0.95) l *= 1 + (y - 0.95) * 0.30;                          // window band: light falls from above
+      const ao = Math.min(1, Math.max(0, (0.95 - Math.abs(x)) / 0.30)) * Math.max(0, (1.05 - y) / 0.55);
+      l *= 1 - 0.12 * ao;                              // baked AO, corners only, max 22%
+      l = Math.max(0.86, l);                           // nothing below the light floor
+      if (y > 0.95 && y < 1.35 && z < -0.95) l *= 1 - 0.12 * clamp((z + 1.36) / 0.42, 0, 1) * clamp((1.35 - y) / 0.25, 0, 1);
+      // the dash top stays dark: a real microbus has a dark cap over a light cabin
+      if (y > 1.00 && y < 1.32 && z < -0.88 && !(x > -0.66 && x < -0.16)) l *= 0.42;
+      const wm = 0.12 * Math.exp(-Math.min((x - 0.10) ** 2 + (y - 2.06) ** 2 + (z + 0.86) ** 2,
+                                           x * x + (y - C.roofY) ** 2 + (z - 1.55) ** 2) / 3.4);
+      col.setXYZ(i, col.getX(i) * l * (1 + wm * 1.30), col.getY(i) * l * (1 + wm * 1.10), col.getZ(i) * l * (1 + wm * 0.80));
     }
     col.needsUpdate = true;
   });
@@ -3143,6 +3165,8 @@ function ensureDriver() {
   if (!DRIVER) return;
   DRIVER.obj.visible = true;
   DRIVER.heads.forEach(o => { o.visible = CAMMODE === 1; });
+  // the model's shell stays hidden in every in-cab camera: the exterior roof reads as a white tile grid from inside
+  if (window.__shellMeshes) window.__shellMeshes.forEach(o => { o.visible = false; });
   DRIVER.solve(STEER);
   if (CAMSCREEN) CAMSCREEN.visible = true;
   if (WHEEL) WHEEL.visible = true;
@@ -3182,7 +3206,7 @@ function trimCabShell() {
       const bb = new THREE.Box3().setFromObject(m), c = bb.getCenter(new THREE.Vector3());
       if (c.y > 1.90 && c.z < -0.50 && c.x > 0.20) hide = true;
     }
-    if (hide) { m.visible = false; n++; }
+    if (hide) { m.visible = false; n++; m.userData.big = vc > 20000; (window.__shellMeshes = window.__shellMeshes || []).push(m); }
   });
   window.__shellHidden = n;
 }
