@@ -211,6 +211,61 @@ function posterGeo(w, h, tile) {
   return g;
 }
 
+
+function cabinTex(kind, rx, ry) {
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+  const x = c.getContext('2d');
+  if (kind === 'leather') {
+    x.fillStyle = '#8a6a4e'; x.fillRect(0, 0, S, S);
+    for (let i = 0; i < 5200; i++) {
+      const r = Math.random() * 1.0 + 0.3;
+      x.fillStyle = 'rgba(' + (150 + Math.random() * 34 | 0) + ',' + (124 + Math.random() * 28 | 0) + ',' + (96 + Math.random() * 24 | 0) + ',0.30)';
+      x.beginPath(); x.arc(Math.random() * S, Math.random() * S, r, 0, 7); x.fill();
+    }
+    for (let i = 0; i < 2200; i++) {
+      x.fillStyle = 'rgba(104,80,58,0.22)';
+      x.fillRect(Math.random() * S, Math.random() * S, 1.1, 1.1);
+    }
+  } else if (kind === 'curtain') {
+    x.fillStyle = '#e9e0c9'; x.fillRect(0, 0, S, S);
+    x.strokeStyle = 'rgba(150,124,96,0.30)'; x.lineWidth = 1;
+    for (let i = 0; i < S; i += 32) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, S); x.stroke(); }
+    x.fillStyle = 'rgba(168,132,96,0.34)';
+    for (let i = 16; i < S; i += 32) for (let j = 16; j < S; j += 32) {
+      x.beginPath(); x.arc(i, j, 3.2, 0, 7); x.fill();
+      x.beginPath(); x.arc(i + 16, j + 16, 1.6, 0, 7); x.fill();
+    }
+    const cg = x.createLinearGradient(0, 0, 0, S);
+    cg.addColorStop(0, 'rgba(255,255,255,0.10)'); cg.addColorStop(1, 'rgba(120,100,80,0.10)');
+    x.fillStyle = cg; x.fillRect(0, 0, S, S);
+  } else if (kind === 'carpet') {
+    x.fillStyle = '#2f2b27'; x.fillRect(0, 0, S, S);
+    for (let i = 0; i < 8000; i++) {
+      x.fillStyle = 'rgba(' + (54 + Math.random() * 44 | 0) + ',' + (49 + Math.random() * 38 | 0) + ',' + (43 + Math.random() * 32 | 0) + ',0.7)';
+      x.fillRect(Math.random() * S, Math.random() * S, 1.7, 1.7);
+    }
+  } else if (kind === 'rubber') {
+    x.fillStyle = '#23252a'; x.fillRect(0, 0, S, S);
+    for (let i = 0; i < S; i += 12) {
+      x.fillStyle = 'rgba(255,255,255,0.06)'; x.fillRect(0, i, S, 4);
+      x.fillStyle = 'rgba(0,0,0,0.38)'; x.fillRect(0, i + 7, S, 3);
+    }
+    for (let i = 0; i < 900; i++) { x.fillStyle = 'rgba(120,122,132,0.06)'; x.fillRect(Math.random() * S, Math.random() * S, 2, 2); }
+  } else {
+    x.fillStyle = '#d8d2c4'; x.fillRect(0, 0, S, S);
+    x.fillStyle = 'rgba(150,140,120,0.22)';
+    for (let i = 8; i < S; i += 14) for (let j = 8; j < S; j += 14) { x.beginPath(); x.arc(i + ((j / 14) % 2) * 7, j, 1.1, 0, 7); x.fill(); }
+    const g = x.createLinearGradient(0, 0, S, S);
+    g.addColorStop(0, 'rgba(255,255,255,0.20)'); g.addColorStop(0.5, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(118,108,92,0.18)');
+    x.fillStyle = g; x.fillRect(0, 0, S, S);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx || 1, ry || 1);
+  t.anisotropy = 4;
+  return t;
+}
 function makeMats() {
   basic('asphalt', TEX.asphalt);
   basic('paving', TEX.paving);
@@ -242,15 +297,25 @@ function makeMats() {
   MATS.bulb = new THREE.MeshBasicMaterial({ color: 0xffe2a8 });
   MATS.poster = new THREE.MeshBasicMaterial({ map: posterTex, vertexColors: true, side: THREE.DoubleSide });
   MATS.lamp = new THREE.MeshBasicMaterial({ color: 0xfff0cf });
-  MATS.headliner = new THREE.MeshBasicMaterial({ map: TEX.ceiling, color: 0xf2ead6, vertexColors: true });
+  MATS.headliner = new THREE.MeshBasicMaterial({ map: TEX.ceiling, color: 0xd3ccbe, vertexColors: true });
+  // (cabin surfaces applied at the end of makeMats)
   MATS.padTop = new THREE.MeshBasicMaterial({ color: 0xaa9c86, vertexColors: true });
   MATS.dashFace = new THREE.MeshBasicMaterial({ color: 0xb2a691, vertexColors: true });
   MATS.plastic = new THREE.MeshBasicMaterial({ color: 0x25272c, vertexColors: true });
   MATS.chrome = new THREE.MeshBasicMaterial({ color: 0xaeb4ba, vertexColors: true });
   MATS.dialFace = new THREE.MeshBasicMaterial({ color: 0x0f1216, vertexColors: true });
   MATS.vinyl = new THREE.MeshBasicMaterial({ color: 0x7a5a45, vertexColors: true });
+  // procedural cabin surfaces: leather, carpet, ribbed rubber, perforated vinyl
+  MATS.vinyl.map = cabinTex('leather', 8, 4); MATS.vinyl.color.setHex(0xa8845f); MATS.vinyl.needsUpdate = true;
+  MATS.dashFace.map = cabinTex('carpet', 3, 1); MATS.dashFace.color.setHex(0x5f584e); MATS.dashFace.needsUpdate = true;
+  MATS.padTop.map = cabinTex('carpet', 4, 1); MATS.padTop.color.setHex(0x6b6357); MATS.padTop.needsUpdate = true;
+  MATS.floor.map = cabinTex('rubber', 2, 6); MATS.floor.color.setHex(0x8a8a8a); MATS.floor.needsUpdate = true;
+  MATS.headliner.map = cabinTex('head', 3, 6); MATS.headliner.color.setHex(0xd3ccbe); MATS.headliner.needsUpdate = true;
+  MATS.curtain = MATS.headliner;
   MATS.wheelRim = new THREE.MeshBasicMaterial({ color: 0x3f434a, vertexColors: true });
-  MATS.mirrorGlass = new THREE.MeshBasicMaterial({ color: 0x9aacb8, vertexColors: true });
+  MATS.mirrorGlass = new THREE.MeshBasicMaterial({ color: 0x2b3036, vertexColors: true });
+  MATS.darkWarm = new THREE.MeshBasicMaterial({ color: 0x3b2b21, vertexColors: true });
+  MATS.handle = MATS.darkWarm;
   MATS.sticker = new THREE.MeshBasicMaterial({ map: null, vertexColors: true });
   MATS.tissue = new THREE.MeshBasicMaterial({ color: 0xf2efe6, vertexColors: true });
 }
@@ -387,6 +452,14 @@ function Batcher() {
   const groups = new Map();
   return {
     add(matName, geo, mtx) {
+      if (window.__DBGP) {
+        try {
+          geo.computeBoundingBox(); const bb = geo.boundingBox;
+          const e = mtx ? mtx.elements : [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+          (window.__parts = window.__parts || []).push({ m: matName, p: [e[12], e[13], e[14]],
+            s: [bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z] });
+        } catch (err) {}
+      }
       if (mtx) geo.applyMatrix4(mtx);
       const ai = ATLAS_IDX[matName];
       const k = UVK[matName] || 1;
@@ -453,6 +526,14 @@ function buildDriverBody() {
   { const pv = findBone(obj, 'Bip01 Pelvis');
     if (pv) { const w = pv.getWorldPosition(new THREE.Vector3());
       obj.position.add(new THREE.Vector3(DRV_TGT.x - w.x, DRV_TGT.y - w.y, DRV_TGT.z - w.z)); } }
+  // hide any part of the driver's own body that sits inside the camera's head space
+  obj.updateMatrixWorld(true);
+  obj.traverse(o => {
+    if (!o.isSkinnedMesh || !o.visible || !o.geometry) return;
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    const bs = o.geometry.boundingSphere.clone().applyMatrix4(o.matrixWorld);
+    if (bs.center.distanceTo(CAB.cam) < 0.46) { o.visible = false; heads.push(o); }
+  });
   const D = { obj, heads, bones: {}, rest: {}, pw: {} };
   for (const n of ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'L Clavicle', 'R Clavicle',
     'L UpperArm', 'R UpperArm', 'L Forearm', 'R Forearm', 'L Hand', 'R Hand',
@@ -736,7 +817,9 @@ function mergeCabin(root) {
       pos[(vo + i) * 3] = v.x; pos[(vo + i) * 3 + 1] = v.y; pos[(vo + i) * 3 + 2] = v.z;
       if (N) v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); else v.set(0, 1, 0);
       nor[(vo + i) * 3] = v.x; nor[(vo + i) * 3 + 1] = v.y; nor[(vo + i) * 3 + 2] = v.z;
-      col[(vo + i) * 3] = p.col.r * 1.55; col[(vo + i) * 3 + 1] = p.col.g * 1.55; col[(vo + i) * 3 + 2] = p.col.b * 1.55;
+      col[(vo + i) * 3] = 0.23 + p.col.r * 1.42;
+      col[(vo + i) * 3 + 1] = 0.225 + p.col.g * 1.42;
+      col[(vo + i) * 3 + 2] = 0.215 + p.col.b * 1.42;
     }
     if (p.g.index) { const gi = p.g.index.array; for (let i = 0; i < gi.length; i++) idx[io + i] = gi[i] + vo; io += gi.length; }
     else { for (let i = 0; i < P.count; i++) idx[io + i] = i + vo; io += P.count; }
@@ -812,6 +895,32 @@ function loadCabinModel() {
     const clip = new THREE.Plane(new V3(0, 0, -1), 0.52);
     const clipF = new THREE.Plane(new V3(0, 0, 1), 1.34);
     CAB_CLIP[0] = clip; CAB_CLIP[1] = clipF;
+    // drop every triangle of the imported shell that sits inside the cab volume: the model's
+    // inner faces read as a black wedge across the right window and are never needed (we build our own cabin)
+    {
+      o.updateMatrixWorld(true);
+      let big = null, best = -1;
+      o.traverse(m => {
+        if (m.isMesh && m.geometry && m.geometry.attributes.position) {
+          const n = m.geometry.attributes.position.count;
+          if (n > best) { best = n; big = m; }
+        }
+      });
+      if (big && big.geometry.index) {
+        const g = big.geometry, pos = g.attributes.position, idx = g.index;
+        const w = new V3(), keep = [];
+        for (let t = 0; t < idx.count; t += 3) {
+          let drop = false;
+          for (let k = 0; k < 3; k++) {
+            const vi = idx.getX(t + k);
+            w.set(pos.getX(vi), pos.getY(vi), pos.getZ(vi)); big.localToWorld(w);
+            if (w.x > -0.80 && w.x < 0.79 && w.y > 1.34 && w.y < 1.75 && w.z > -0.90 && w.z < 0.02) { drop = true; break; }
+          }
+          if (!drop) keep.push(idx.getX(t), idx.getX(t + 1), idx.getX(t + 2));
+        }
+        g.setIndex(keep);
+      }
+    }
     const junk = [];
     o.traverse(m => { if (m.isLight) junk.push(m); });
     junk.forEach(l => l.parent && l.parent.remove(l));
@@ -976,6 +1085,7 @@ function buildDriver() {
   CAMSCREEN = scr;
 }
 
+const NODOOR = location.search.indexOf('nodoor') >= 0;
 function buildCabin() {
   const b = new Batcher();
   const M = (x, y, z, ry = 0, rx = 0, rz = 0) => new THREE.Matrix4().compose(
@@ -1027,7 +1137,7 @@ function buildCabin() {
       b.add('dashFace', box(0.032, 0.055, 0.034, 0.3), M(sx + 0.10, C.roofY - 0.012, -0.83));
     }
     // front door glass + frames, and a beige interior lining above the window line
-    for (const sgn of [-1, 1]) {
+    for (const sgn of (NODOOR ? [-1] : [-1, 1])) {
       const g = new THREE.PlaneGeometry(0.94, 0.58);
       g.rotateY(sgn > 0 ? -Math.PI / 2 : Math.PI / 2);
       b.add('glass', g, M(sgn * (FW + 0.03), 1.425, -0.56));
@@ -1081,7 +1191,7 @@ function buildCabin() {
     }
     b.add('panel', box(WT, C.roofY - HEAD, Z1 + 1.02, 0.9), M(x, mid(HEAD, C.roofY), mid(-1.02, Z1)));
     for (const [a, bb] of subtract(Z0, Z1, holes.concat(wins)))
-      b.add('panel', box(WT, HEAD - SILL, bb - a, 0.9), M(x, mid(SILL, HEAD), mid(a, bb)));
+      b.add('vinyl', box(WT, HEAD - SILL, bb - a, 0.9), M(x, mid(SILL, HEAD), mid(a, bb)));
     glazing(sgn, wins);
     if (door) {
       const d0 = door[0], d1 = door[1];
@@ -1197,7 +1307,8 @@ function buildCabin() {
     for (const sx of [-1, 1]) b.add('chrome', box(0.016, 0.020, 0.055, 0.3), M(0.56 + sx * 0.075, 1.036, -1.048));
     // centre mirror, wipers, cab dome light
     b.add('plastic', box(0.30, 0.085, 0.022, 0.4), M(0.04, 1.965, -1.045, 0, 0.06, 0));
-    b.add('mirrorGlass', box(0.265, 0.062, 0.006, 0.4), M(0.04, 1.965, -1.032, 0, 0.06, 0));
+    b.add('darkWarm', box(0.292, 0.088, 0.010, 0.6), M(0.04, 1.965, -1.034, 0, 0.06, 0));
+  b.add('mirrorGlass', box(0.265, 0.062, 0.006, 0.4), M(0.04, 1.965, -1.028, 0, 0.06, 0));
     b.add('plastic', box(0.028, 0.055, 0.028, 0.3), M(0.04, 2.005, -1.055));
     for (const [wx2, wa] of [[-0.22, 0.30], [0.24, 0.30]]) b.add('plastic', box(0.42, 0.014, 0.012, 0.3), M(wx2, 1.115, -1.315, 0, 0, wa));
     b.add('bulb', box(0.13, 0.02, 0.07, 0.3), M(0.10, 2.108, -0.86));
@@ -1224,17 +1335,18 @@ function buildCabin() {
 
   // ---- left front door: full inner card so no flat body panel shows from the driver's seat
   {
-    for (const sg of [-1, 1]) {
+    for (const sg of (NODOOR ? [-1] : [-1, 1])) {
       const dx = sg * 0.772, iz = -0.59;
       b.add('vinyl', box(0.055, 0.95, 1.10, 0.55), M(dx, 0.965, iz));              // card (brown leather)
       b.add('dashFace', box(0.022, 0.24, 0.46, 0.4), M(dx - sg * 0.036, 1.09, -0.62)); // beige insert
       b.add('chrome', box(0.03, 0.022, 0.12, 0.3), M(dx - sg * 0.030, 1.295, -0.70));  // inner release
       b.add('vinyl', box(0.042, 0.028, 1.10, 0.5), M(dx - sg * 0.004, 1.415, iz)); // window sill rail
       b.add('vinyl', box(0.075, 0.055, 0.44, 0.5), M(dx - sg * 0.012, 1.055, -0.60));  // armrest
-      b.add('dark', box(0.045, 0.13, 0.34, 0.5), M(dx - sg * 0.008, 0.845, -0.58));    // pocket
-      b.add('metal', box(0.028, 0.032, 0.17, 0.4), M(dx - sg * 0.030, 1.285, -0.72));  // inside handle
+      b.add('darkWarm', box(0.045, 0.13, 0.34, 0.5), M(dx - sg * 0.008, 0.845, -0.58)); // pocket
+      b.add('darkWarm', box(0.026, 0.030, 0.16, 0.4), M(dx - sg * 0.030, 1.285, -0.72));  // inside handle
+      b.add('darkWarm', box(0.014, 0.052, 0.05, 0.3), M(dx - sg * 0.012, 1.285, -0.795));  // handle bracket
       b.add('metal', new THREE.CylinderGeometry(0.022, 0.022, 0.03, 8), M(dx - sg * 0.030, 1.045, -0.30, 0, 0, Math.PI / 2)); // crank
-      b.add('dark', box(0.02, 0.012, 0.30, 0.4), M(dx - sg * 0.028, 1.16, -0.60));     // trim line
+      b.add('darkWarm', box(0.02, 0.012, 0.30, 0.4), M(dx - sg * 0.028, 1.16, -0.60));  // trim line
     }
     // dash top pad + trim so the dash reads as a moulded part, not a black shape
     b.add('dash', box(1.60, 0.055, 0.34, 0.6), M(-0.03, 1.115, -1.19, 0, -0.10, 0));
@@ -1334,9 +1446,67 @@ function buildCabin() {
     b.add('metal', box(0.26, 0.05, 0.01, 0.3), M(-0.02, 1.15, -1.05));
   }
 
+  // ================= Egyptian microbus kit, all merged into the existing cabin meshes
+  {
+    // 1. curtain gathered on the right, over the sliding-door window
+    for (let i = 0; i < 9; i++) {
+      const zz = 1.10 + i * 0.092;
+      b.add('headliner', box(0.014, 0.74, 0.10, 0.5), M(FW - 0.055 - (i % 2) * 0.014, 1.46, zz, 0, 0, 0));
+    }
+    // solid backing behind the folds so no daylight shows between them
+    b.add('headliner', box(0.006, 0.78, 0.80, 0.6), M(FW - 0.033, 1.46, 1.47));
+    // curtain gathered at the front edge of the driver-side window too
+    for (let i = 0; i < 7; i++) {
+      const zz = -0.13 - i * 0.045;
+      b.add('headliner', box(0.012, 0.60 - (i % 3) * 0.03, 0.040, 0.5), M(FW - 0.046 - (i % 2) * 0.016, 1.47 - (i % 3) * 0.015, zz, 0, 0, 0));
+    }
+    b.add('headliner', box(0.006, 0.62, 0.30, 0.6), M(FW - 0.030, 1.47, -0.26));
+    b.add('headliner', box(0.012, 0.012, 0.34, 0.3), M(FW - 0.042, 1.780, -0.26));
+    b.add('headliner', box(0.018, 0.05, 0.30, 0.4), M(FW - 0.050, 1.42, -0.26));
+    b.add('headliner', box(0.014, 0.014, 0.86, 0.3), M(FW - 0.05, 1.845, 1.47));
+    b.add('metal', box(0.03, 0.05, 0.03, 0.3), M(FW - 0.05, 1.80, 1.09));
+    b.add('metal', box(0.03, 0.05, 0.03, 0.3), M(FW - 0.05, 1.80, 1.86));
+
+    // 2. misbaha (prayer beads) hanging off the centre mirror
+    {
+      const top = new V3(0.175, 1.945, -1.050);
+      for (let i = 0; i < 11; i++) {
+        const t = i / 10;
+        const bx = top.x + Math.sin(t * 2.4) * 0.042, by = top.y - 0.030 - t * 0.165, bz = top.z + 0.012;
+        b.add('metal', new THREE.SphereGeometry(0.0085, 7, 6), M(bx, by, bz));
+      }
+      b.add('metal', new THREE.SphereGeometry(0.0095, 7, 6), M(top.x, top.y - 0.205, top.z + 0.01));
+      b.add('dark', new THREE.CylinderGeometry(0.0016, 0.0016, 0.18, 4), M(top.x + 0.012, top.y - 0.10, top.z + 0.004, 0, 0, 0.14));
+    }
+
+    // 3. small oriental rug on the dash
+    {
+      const g = new THREE.PlaneGeometry(0.50, 0.20);
+      g.rotateX(-Math.PI / 2);
+      b.add('fabricB', g, M(0.02, 1.148, -1.175, 0, -0.06, 0));
+      b.add('fabricR', box(0.50, 0.004, 0.016, 0.4), M(0.02, 1.150, -1.268, 0, -0.06, 0));
+      b.add('fabricR', box(0.50, 0.004, 0.016, 0.4), M(0.02, 1.150, -1.084, 0, -0.06, 0));
+    }
+
+    // 4. windscreen stickers: tried twice, read as cards floating in the street -> dropped
+
+    // 5. clip-on fan: removed (read as a grey disc floating in the air)
+
+    // 6. plastic flower in a cup on the dash corner
+    {
+      b.add('vinyl', new THREE.CylinderGeometry(0.032, 0.026, 0.075, 8), M(0.690, 1.190, -1.100));
+      b.add('metal', new THREE.CylinderGeometry(0.004, 0.004, 0.10, 4), M(0.690, 1.255, -1.100, 0, 0, 0.10));
+      for (let i = 0; i < 5; i++) {
+        const a = i * 1.257;
+        b.add('bulb', box(0.026, 0.006, 0.040, 0.3), M(0.690 + Math.cos(a) * 0.022, 1.305 + Math.sin(a) * 0.008, -1.100 + Math.sin(a) * 0.022, a, 0, 0));
+      }
+      b.add('fabricR', new THREE.SphereGeometry(0.011, 6, 5), M(0.690, 1.308, -1.100));
+    }
+  }
+
   const key1 = new V3(0.85, 0.35, -0.40).normalize();
   b.build(van, (g) => {
-    bakeInto(g, key1, 0.62, new V3(-0.2, 0.1, -1).normalize(), 0.20, 0.30, { floorL: 0.30 });
+    bakeInto(g, key1, 0.62, new V3(-0.2, 0.1, -1).normalize(), 0.20, 0.30, { floorL: 0.48 });
     const p = g.attributes.position, col = g.attributes.color;
     const OPEN = [
       [0.76, 0.62, 1.86, 0.70, 0.80],    // door: x fixed, z0..z1, y centre, y half
@@ -1360,7 +1530,7 @@ function buildCabin() {
         }
         if (d < best) best = d;
       }
-      const f = clamp(1.08 - 0.50 * best, 0.26, 1.08);
+      const f = clamp(1.08 - 0.50 * best, 0.46, 1.08);
       // two interior lamps, baked: warm ceiling bulb over the cab and the one in the saloon
       const dA = (x - 0.10) ** 2 + (y - 2.06) ** 2 + (z + 0.86) ** 2;
       const dB = x * x + (y - C.roofY) ** 2 + (z - 1.55) ** 2;
@@ -2318,7 +2488,7 @@ class Human {
           m.map.minFilter = THREE.LinearFilter;
           m.map.needsUpdate = true;
         }
-        if (nm.indexOf('opacity') >= 0) tint.multiplyScalar(0.45);
+        if (nm.indexOf('opacity') >= 0 && m.map) tint.multiplyScalar(0.45);
         o.material = new THREE.MeshLambertMaterial({
           map: m.map || null, color: tint,
           alphaTest: Math.max(m.alphaTest || 0, m.transparent ? 0.5 : 0, nm.indexOf('opacity') >= 0 ? 0.62 : 0), transparent: false, side: m.side
@@ -2438,7 +2608,7 @@ const SEATS = [
 ];
 const seatUsed = SEATS.map(() => false);
 const people = [];
-const PAY_SPOT = new V3(0.54, 0, 0.06);
+const PAY_SPOT = new V3(0.60, 0, 0.70);
 
 class Rider {
   constructor(model, fromOutside) {
@@ -2994,7 +3164,31 @@ document.addEventListener('click', (e) => {
   if (t && t.closest && t.closest('#camBtn')) { e.preventDefault(); setCamMode(CAMMODE ? 0 : 1); }
 }, true);
 
+// the imported van model renders its inner faces black from the driver seat: one thin sliver at the
+// roof line reads as a black wedge across the right window. Hide the shell, the model's own seat
+// blocks and that sliver; keep the wheel, the dials and the trim (they are still used).
+let __shellTrimmed = false;
+function trimCabShell() {
+  const cm = scene.getObjectByName('cabinMerged');
+  const root = cm ? cm.parent : null; if (!root) return;
+  const skip = new Set(Object.values(MATS));
+  let n = 0;
+  root.traverse(m => {
+    if (!(m.isMesh || m.isSkinnedMesh)) return;
+    if (skip.has(m.material)) return;
+    const vc = m.geometry && m.geometry.attributes.position ? m.geometry.attributes.position.count : 0;
+    let hide = vc > 10000 || (vc >= 1800 && vc <= 2600);
+    if (!hide) {
+      const bb = new THREE.Box3().setFromObject(m), c = bb.getCenter(new THREE.Vector3());
+      if (c.y > 1.90 && c.z < -0.50 && c.x > 0.20) hide = true;
+    }
+    if (hide) { m.visible = false; n++; }
+  });
+  window.__shellHidden = n;
+}
+
 function tick(now) {
+  if (!__shellTrimmed) { __shellTrimmed = true; try { trimCabShell(); } catch (e) {} }
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   G.t += dt;
