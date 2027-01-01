@@ -322,7 +322,7 @@ function makeMats() {
   MATS.padTop = new THREE.MeshBasicMaterial({ color: 0xaa9c86, vertexColors: true });
   MATS.dashFace = new THREE.MeshBasicMaterial({ color: 0xb2a691, vertexColors: true });
   MATS.plastic = new THREE.MeshBasicMaterial({ color: 0x6e7078, vertexColors: true });
-  MATS.chrome = new THREE.MeshBasicMaterial({ color: 0xaeb4ba, vertexColors: true });
+  MATS.chrome = new THREE.MeshBasicMaterial({ color: 0x3a3a3e, vertexColors: true });
   MATS.dialFace = new THREE.MeshBasicMaterial({ color: 0x0f1216, vertexColors: true });
   MATS.vinyl = new THREE.MeshBasicMaterial({ color: 0x7a5a45, vertexColors: true });
   // procedural cabin surfaces: leather, carpet, ribbed rubber, perforated vinyl
@@ -334,12 +334,16 @@ function makeMats() {
   MATS.curtain = new THREE.MeshBasicMaterial({ map: cabinTex('curtain', 5, 2), color: 0xfffbee, vertexColors: true });
   MATS.wheelRim = new THREE.MeshBasicMaterial({ color: 0x3f434a, vertexColors: true });
   MATS.mirrorGlass = new THREE.MeshBasicMaterial({ color: 0x2b3036, vertexColors: true });
+  MATS.card = new THREE.MeshBasicMaterial({ color: 0xc6b9a4, vertexColors: true });
+  MATS.cardDeep = new THREE.MeshBasicMaterial({ color: 0xada192, vertexColors: true });
   MATS.trimBrown = new THREE.MeshBasicMaterial({ color: 0xbdb2a0, vertexColors: true });
   MATS.ceilShade = new THREE.MeshBasicMaterial({ color: 0xd8d1c2, vertexColors: true });
   MATS.darkWarm = new THREE.MeshBasicMaterial({ color: 0xc8ab86, vertexColors: true });
   MATS.handle = MATS.darkWarm;
   MATS.darkWarm.map = cabinTex('leather', 1, 1); MATS.darkWarm.needsUpdate = true;
   MATS.trimBrown.map = cabinTex('leather', 2, 2); MATS.trimBrown.needsUpdate = true;
+  MATS.card.map = cabinTex('head', 7, 7); MATS.card.needsUpdate = true;
+  MATS.cardDeep.map = cabinTex('head', 7, 7); MATS.cardDeep.needsUpdate = true;
   MATS.ceilShade.map = cabinTex('head', 2, 4); MATS.ceilShade.needsUpdate = true;
   MATS.panel.color.setHex(0x5f594f); MATS.panel.needsUpdate = true;
   MATS.dark.map = cabinTex('leather', 2.5, 1.5); MATS.dark.needsUpdate = true;
@@ -1074,7 +1078,7 @@ function buildDriver() {
   // rim + spokes + hub in one geometry
   const parts = [];
   // ---- one merged, vertex-coloured wheel (a single draw call)
-  const WC = { rim: 0x2a2622, gloss: 0x4a4239, stitch: 0x6b5f51, spoke: 0x24201d, hub: 0x1e1a18, horn: 0xc2c7ce };
+  const WC = { rim: 0x2a2622, gloss: 0x4a4239, stitch: 0x6b5f51, spoke: 0x24201d, hub: 0x1e1a18, horn: 0x4a4c50 };
   const RR = 0.174, TT = 0.016;                       // 38 cm across, 3.2 cm tube
   const wp = [];
   const paint = (g, hex) => {
@@ -1172,7 +1176,6 @@ function buildCabin() {
     // front header: slopes from the top of the windscreen up to the roof
     const hz0 = -1.38, hz1 = zA, hy0 = 2.00, hy1 = C.roofY;
     const hl = Math.hypot(hz1 - hz0, hy1 - hy0);
-    for (const sgn of [-1, 1]) b.add('ceilShade', box(0.14, 0.010, hl + 0.02, 1.4), M(sgn * (HW - 0.10), C.roofY - 0.022, mid(zA, zB)));
     b.add('headliner', box(2 * HW, 0.03, hl + 0.02, 1.0),
       M(0, mid(hy0, hy1), mid(hz0, hz1), 0, -Math.atan2(hy1 - hy0, hz1 - hz0), 0));
     // A-pillars and door frame posts (the model's are paper-thin)
@@ -1387,25 +1390,24 @@ function buildCabin() {
   {
     for (const sg of (NODOOR ? [-1] : [-1, 1])) {
       const dx = sg * 0.772, iz = -0.59;
-      const FX = dx - sg * 0.0275;                       // inner face of the card
-      b.add('vinyl', box(0.055, 0.95, 1.10, 0.55), M(dx, 0.965, iz));                    // card
-      b.add('trimBrown', box(0.020, 0.26, 0.50, 0.4), M(FX - sg * 0.002, 1.10, -0.62));  // brown insert, not a black hole
-      b.add('chrome', box(0.028, 0.022, 0.12, 0.3), M(FX - sg * 0.014, 1.295, -0.72));   // inner release, 12 cm
-      b.add('vinyl', box(0.042, 0.028, 1.10, 0.5), M(dx - sg * 0.004, 1.415, iz));       // window sill rail
-      b.add('vinyl', box(0.020, 0.038, 1.06, 0.5), M(FX - sg * 0.008, 1.468, iz));       // window-edge lip
-      // pocket: 66 cm wide (60% of the card), 22 cm tall, recessed, with a raised top lip
-      b.add('trimBrown', box(0.028, 0.22, 0.66, 0.5), M(FX + sg * 0.006, 0.830, -0.62));
-      b.add('trimBrown', box(0.012, 0.19, 0.62, 0.4), M(FX - sg * 0.026, 0.820, -0.62));
-      b.add('vinyl', box(0.046, 0.030, 0.70, 0.5), M(FX - sg * 0.014, 0.948, -0.62));
-      // armrest: 8 cm wide, 45 cm long, 6 cm proud, leather pad on top
-      b.add('vinyl', box(0.070, 0.055, 0.45, 0.5), M(FX - sg * 0.026, 1.072, -0.58));
-      b.add('darkWarm', box(0.066, 0.014, 0.44, 0.5), M(FX - sg * 0.026, 1.106, -0.58));
-      // chrome grab handle, 12 cm, on two stubs
-      b.add('chrome', new THREE.CylinderGeometry(0.010, 0.010, 0.12, 8), M(FX - sg * 0.036, 1.212, -0.86, 0, 0, Math.PI / 2));
-      b.add('chrome', box(0.032, 0.016, 0.016, 0.3), M(FX - sg * 0.020, 1.212, -0.92));
-      b.add('chrome', box(0.032, 0.016, 0.016, 0.3), M(FX - sg * 0.020, 1.212, -0.80));
-      b.add('darkWarm', box(0.024, 0.028, 0.15, 0.4), M(FX - sg * 0.014, 1.285, -0.60));  // inside handle
-      b.add('metal', new THREE.CylinderGeometry(0.022, 0.022, 0.03, 8), M(FX - sg * 0.016, 1.045, -0.30, 0, 0, Math.PI / 2)); // crank
+      const FX = dx - sg * 0.0275;                      // inner face of the card
+      b.add('card', box(0.055, 0.95, 1.10, 0.55), M(dx, 0.965, iz));                       // card: plain vinyl
+      b.add('cardDeep', box(0.020, 0.26, 0.50, 0.4), M(FX - sg * 0.010, 1.10, -0.62));     // inset panel
+      b.add('cardDeep', box(0.042, 0.028, 1.10, 0.5), M(FX - sg * 0.021, 1.428, iz));      // window sill rail
+      b.add('cardDeep', box(0.040, 0.036, 1.06, 0.5), M(FX - sg * 0.030, 1.432, iz));      // window-edge lip, 2 cm proud
+      b.add('cardDeep', box(0.006, 0.008, 1.06, 0.4), M(FX - sg * 0.048, 1.404, iz));      // shadow line under the lip
+      b.add('chrome', box(0.030, 0.026, 0.14, 0.3), M(FX - sg * 0.015, 1.390, -0.74));     // door release (the only chrome)
+      b.add('chrome', box(0.034, 0.020, 0.020, 0.3), M(FX - sg * 0.017, 1.390, -0.81));
+      // grab handle: horizontal, 18 cm, along the door, on two stubs that touch the card
+      b.add('cardDeep', new THREE.CylinderGeometry(0.011, 0.011, 0.18, 8), M(FX - sg * 0.032, 1.330, -0.60, 0, Math.PI / 2, 0));
+      b.add('cardDeep', box(0.030, 0.016, 0.016, 0.3), M(FX - sg * 0.016, 1.330, -0.69));
+      b.add('cardDeep', box(0.030, 0.016, 0.016, 0.3), M(FX - sg * 0.016, 1.330, -0.51));
+      // armrest: 8 cm wide, 45 cm long, 6 cm proud
+      b.add('cardDeep', box(0.070, 0.055, 0.45, 0.5), M(FX - sg * 0.035, 1.222, -0.58));
+      b.add('cardDeep', box(0.066, 0.014, 0.44, 0.5), M(FX - sg * 0.035, 1.252, -0.58));
+      // pocket: 66 cm wide, 22 cm tall, with a raised lip
+      b.add('cardDeep', box(0.010, 0.22, 0.66, 0.5), M(FX - sg * 0.005, 0.980, -0.62));
+      b.add('cardDeep', box(0.046, 0.030, 0.70, 0.5), M(FX - sg * 0.023, 1.098, -0.62));
     }
     // dash top pad + trim so the dash reads as a moulded part, not a black shape
     b.add('dash', box(1.60, 0.055, 0.34, 0.6), M(-0.03, 1.115, -1.19, 0, -0.10, 0));
@@ -3238,6 +3240,41 @@ document.addEventListener('click', (e) => {
 // roof line reads as a black wedge across the right window. Hide the shell, the model's own seat
 // blocks and that sliver; keep the wheel, the dials and the trim (they are still used).
 let __shellTrimmed = false;
+function tintCeiling() {
+  if (window.__ceilTinted) return;
+  window.__ceilTinted = true;
+  const touched = new Set();
+  const jobs = [];
+  scene.traverse(o => {
+    if (!o.isMesh || !o.geometry || !o.visible) return;
+    const P = o.geometry.attributes.position;
+    if (!P) return;
+    let hi = false;
+    for (let i = 0; i < P.count; i++) if (P.getY(i) > 1.95) { hi = true; break; }
+    if (hi) { jobs.push(o); touched.add(o.material); }
+  });
+  // give every mesh sharing a touched material a white colour attribute, so enabling vertex colours is safe
+  scene.traverse(o => {
+    if (!o.isMesh || !o.geometry || !touched.has(o.material)) return;
+    const g = o.geometry, P = g.attributes.position;
+    if (!g.attributes.color) {
+      const a = new Float32Array(P.count * 3).fill(1);
+      g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    }
+  });
+  for (const o of jobs) {
+    const g = o.geometry, P = g.attributes.position, C = g.attributes.color;
+    for (let i = 0; i < P.count; i++) {
+      const y = P.getY(i);
+      if (y <= 1.95) continue;
+      const k = 0.85 + 0.35 * clamp((P.getX(i) + 0.76) / 1.52, 0, 1);   // -15% at the left wall, +20% at the right window
+      C.setXYZ(i, C.getX(i) * k, C.getY(i) * k, C.getZ(i) * k);
+    }
+    C.needsUpdate = true;
+  }
+  for (const m of touched) { if (m && !m.vertexColors) { m.vertexColors = true; m.needsUpdate = true; } }
+}
+
 function trimCabShell() {
   const cm = scene.getObjectByName('cabinMerged');
   const root = cm ? cm.parent : null; if (!root) return;
@@ -3258,7 +3295,7 @@ function trimCabShell() {
 }
 
 function tick(now) {
-  if (!__shellTrimmed) { __shellTrimmed = true; try { trimCabShell(); } catch (e) {} }
+  if (!__shellTrimmed) { __shellTrimmed = true; try { trimCabShell(); } catch (e) {} try { tintCeiling(); } catch (e) {} }
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   G.t += dt;
