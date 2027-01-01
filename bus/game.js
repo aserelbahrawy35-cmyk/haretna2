@@ -43,9 +43,9 @@ const Voice = {
 const canvas = $('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
 const QUALITY = {
-  low: { pr: 0.55, fog: [26, 95], riders: 1 },
-  med: { pr: 0.68, fog: [42, 150], riders: 2 },
-  high: { pr: 0.9, fog: [60, 200], riders: 3 }
+  low: { pr: 0.55, fog: [48, 135], riders: 1 },
+  med: { pr: 0.68, fog: [65, 185], riders: 2 },
+  high: { pr: 0.9, fog: [85, 230], riders: 3 }
 };
 let QNAME = 'med';
 try { const q = localStorage.getItem('busQ'); if (q && QUALITY[q]) QNAME = q; } catch (e) {}
@@ -66,7 +66,7 @@ renderer.setClearColor(0xdcc6a6, 1);
 renderer.toneMapping = THREE.NoToneMapping;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xdfc49c, 30, 125);
+scene.fog = new THREE.Fog(0xf2ddb6, 65, 185);
 const SKY = { tex: null, ready: false };
 // warm late-afternoon sky: deep blue overhead, dusty gold at the horizon
 function skyGradient() {
@@ -233,7 +233,7 @@ function makeMats() {
   MATS.glass = new THREE.MeshBasicMaterial({ color: 0x9fb3c0, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
   MATS.sign = new THREE.MeshBasicMaterial({ map: null, vertexColors: true, transparent: false });
   MATS.dark = new THREE.MeshBasicMaterial({ color: 0x14181c, vertexColors: true });
-  MATS.road = new THREE.MeshBasicMaterial({ map: TEX.asphalt, color: 0xa2a29b, vertexColors: true });
+  MATS.road = new THREE.MeshBasicMaterial({ map: TEX.asphalt, color: 0xc9c6ba, vertexColors: true });
   MATS.fabricR = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x9c3232, vertexColors: true });
   MATS.fabricB = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x2f4f7c, vertexColors: true });
   MATS.seatA = new THREE.MeshBasicMaterial({ map: TEX.seat, color: 0x8d8878, vertexColors: true });
@@ -627,7 +627,7 @@ function mergeGeos(list) {
 
 // bake a warm directional + cool ambient + height term into vertex colours
 const _n = new V3(), _c = new THREE.Color();
-const LIT_C = [1.16, 1.02, 0.78];     // surfaces facing the afternoon sun
+const LIT_C = [1.26, 1.09, 0.82];     // surfaces facing the afternoon sun
 const SHD_C = [0.66, 0.80, 1.06];     // surfaces in shade: cool blue
 function hash3(x, y, z) {
   const v = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
@@ -1711,8 +1711,10 @@ function makeBlock(idx) {
       // ---- shopfront: a rolling shutter, or an open shop with a real recess and goods ----
       const sw = w - 0.7;
       const ry = sgn > 0 ? -Math.PI / 2 : Math.PI / 2;
-      if (Math.random() < 0.15) {
-        const drop = Math.random() < 0.42 ? rnd(1.1, 1.9) : 2.55;
+      // hash per shopfront instead of a raw draw: still 15% closed, but never a run of
+      // shutters in a row (the seeded RNG clustered them)
+      if (hash3(Math.round(zc * 13.7) + (sgn > 0 ? 91 : 0), 7.3, 1.7) < 0.15) {
+        const drop = hash3(Math.round(zc * 5.1), 2.9, 4.4) < 0.42 ? rnd(1.1, 1.9) : 2.55;
         b.add('shutter', plane(sw, drop, 0.5), M(face - sgn * 0.06, 2.6 - drop / 2, zc, ry));
         b.add('metal', box(0.08, 0.13, sw, 0.6), M(face - sgn * 0.10, 2.6 - drop, zc));
         b.add('road', plane(sw, Math.max(0.2, 2.5 - drop), 0.5), M(face - sgn * 0.05, Math.max(0.2, 2.5 - drop) / 2 + 0.08, zc, ry));
@@ -1937,11 +1939,12 @@ function makeBlock(idx) {
     else if (name === 'asphalt' || name === 'paving') {
       // the sun is up and to the right, so the right-hand buildings drop their
       // shadow across the asphalt: bright warm kerb on one side, cool shade on the other
-      bakeInto(geo, key1, 0.34, key2, 0.18, 0.70, {
-        floorL: 0.44, jitter: name === 'asphalt' ? 0.012 : 0.01,
-        groundShade: { x0: -1.2, x1: 2.0, min: 0.56 }
+      bakeInto(geo, key1, 0.46, key2, 0.18, 1.06, {
+        floorL: 0.62, jitter: name === 'asphalt' ? 0.012 : 0.01,
+        tint: name === 'paving' ? [0.78, 0.77, 0.74] : undefined,
+        groundShade: { x0: -1.2, x1: 2.0, min: 0.50 }
       });
-    } else bakeInto(geo, key1, 0.62, key2, 0.22, 0.34, { floorL: 0.34, jitter: 0.035, perBuilding: true });
+    } else bakeInto(geo, key1, 0.78, key2, 0.22, 0.34, { floorL: 0.34, jitter: 0.035, perBuilding: true });
   });
   const veh = placeVehicles(idx);
   if (veh) g.add(veh);
