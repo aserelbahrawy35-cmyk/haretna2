@@ -66,7 +66,7 @@ renderer.setClearColor(0xdcc6a6, 1);
 renderer.toneMapping = THREE.NoToneMapping;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xdcc6a6, 45, 145);
+scene.fog = new THREE.Fog(0xdfc49c, 30, 125);
 const SKY = { tex: null, ready: false };
 // warm late-afternoon sky: deep blue overhead, dusty gold at the horizon
 function skyGradient() {
@@ -74,12 +74,13 @@ function skyGradient() {
   c.width = 16; c.height = 512;
   const x = c.getContext('2d');
   const g = x.createLinearGradient(0, 0, 0, 512);
-  g.addColorStop(0.00, '#2b6aa4');
-  g.addColorStop(0.22, '#4b86bb');
-  g.addColorStop(0.40, '#88aecb');
-  g.addColorStop(0.50, '#c3c8c4');
-  g.addColorStop(0.545, '#f0d3a6');
-  g.addColorStop(0.60, '#e2c096');
+  g.addColorStop(0.00, '#124d8c');
+  g.addColorStop(0.20, '#2a6cb0');
+  g.addColorStop(0.34, '#4f8cc2');
+  g.addColorStop(0.45, '#93b6d0');
+  g.addColorStop(0.505, '#dccfb8');
+  g.addColorStop(0.545, '#f2d5a4');
+  g.addColorStop(0.62, '#e3c096');
   g.addColorStop(0.78, '#b9a487');
   g.addColorStop(1.00, '#8e8272');
   x.fillStyle = g; x.fillRect(0, 0, 16, 512);
@@ -626,8 +627,8 @@ function mergeGeos(list) {
 
 // bake a warm directional + cool ambient + height term into vertex colours
 const _n = new V3(), _c = new THREE.Color();
-const LIT_C = [1.10, 1.02, 0.90];     // surfaces facing the afternoon sun
-const SHD_C = [0.90, 0.97, 1.09];     // surfaces in shade: cool blue
+const LIT_C = [1.16, 1.02, 0.78];     // surfaces facing the afternoon sun
+const SHD_C = [0.66, 0.80, 1.06];     // surfaces in shade: cool blue
 function hash3(x, y, z) {
   const v = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
   return v - Math.floor(v);
@@ -647,14 +648,18 @@ function bakeInto(geo, key1, k1, key2, k2, amb, opts = {}) {
     l = l * (1 - (opts.heightGain ? 0.35 : 0)) + hf * 0.35 + (opts.heightGain ? 0 : 0);
     if (jit) l *= 1 + (hash3(p.getX(i), p.getY(i), p.getZ(i)) - 0.5) * 2 * jit;
     if (gs) {                                        // the buildings on the sun side throw their shadow over the road
-      const t = clamp((p.getX(i) - gs.x0) / (gs.x1 - gs.x0), 0, 1);
+      let t = clamp((p.getX(i) - gs.x0) / (gs.x1 - gs.x0), 0, 1);
+      t = t * t * (3 - 2 * t);                       // soft edge, flat inside the shadow
       l *= gs.min + (1 - gs.min) * t;
     }
     l = clamp(l, opts.floorL ?? 0.42, 1.22);
-    const t = neutral ? 1 : clamp((l - 0.46) / 0.62, 0, 1);
-    col[i * 3]     = l * (SHD_C[0] + (LIT_C[0] - SHD_C[0]) * t);
-    col[i * 3 + 1] = l * (SHD_C[1] + (LIT_C[1] - SHD_C[1]) * t);
-    col[i * 3 + 2] = l * (SHD_C[2] + (LIT_C[2] - SHD_C[2]) * t);
+    const tint = opts.tint;
+    let bt = 1, bw = 0;
+    if (opts.perBuilding) { bt = 0.74 + hash3(Math.round(p.getZ(i) / 9) * 13.7, 3.1, 0) * 0.28; bw = (bt - 0.74) / 0.28; }
+    const t = neutral ? 1 : clamp((l - 0.40) / 0.55, 0, 1);
+    col[i * 3]     = l * (SHD_C[0] + (LIT_C[0] - SHD_C[0]) * t) * (tint ? tint[0] : 1) * bt * (1 + bw * 0.06);
+    col[i * 3 + 1] = l * (SHD_C[1] + (LIT_C[1] - SHD_C[1]) * t) * (tint ? tint[1] : 1) * bt;
+    col[i * 3 + 2] = l * (SHD_C[2] + (LIT_C[2] - SHD_C[2]) * t) * (tint ? tint[2] : 1) * bt * (1 - bw * 0.07);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return geo;
@@ -1683,8 +1688,17 @@ function makeBlock(idx) {
       const face = sgn * 6.0;
       const mat = Math.random() < 0.5 ? 'brick' : 'plaster';
       const depth = 7;
-      // main mass (plain, the street face gets a photographic facade)
-      b.add(mat, box(depth, h, w, mat === 'brick' ? 1.6 : 2.2), M(face + sgn * depth / 2, h / 2, zc));
+      const mtile = mat === 'brick' ? 1.6 : 2.2;
+      const sw0 = w - 0.7, rcy = 2.58, rec = 1.2;
+      // upper floors: one solid mass above the shop band
+      b.add(mat, box(depth, h - gh, w, mtile), M(face + sgn * depth / 2, gh + (h - gh) / 2, zc));
+      // ground floor: two piers + a lintel, so the shop has a real opening, plus a deep back wall
+      b.add(mat, box(rec, gh, 0.35, mtile), M(face + sgn * rec / 2, gh / 2, zc - sw0 / 2 - 0.175));
+      b.add(mat, box(rec, gh, 0.35, mtile), M(face + sgn * rec / 2, gh / 2, zc + sw0 / 2 + 0.175));
+      b.add(mat, box(rec, gh - rcy, sw0, mtile), M(face + sgn * rec / 2, rcy + (gh - rcy) / 2, zc));
+      b.add('panel', box(0.3, gh, sw0, 2.0), M(face + sgn * (rec + 0.15), gh / 2, zc));
+      b.add('panel', box(rec, 0.07, sw0, 2.0), M(face + sgn * rec / 2, rcy - 0.035, zc));
+      b.add('paving', plane(rec, sw0, 0.9), M(face + sgn * rec / 2, PAVE + 0.014, zc, 0, -Math.PI / 2));
       // roof parapet
       b.add(mat, box(0.25, 0.5, w, 1.6), M(face - sgn * 0.1, h + 0.25, zc));
       // photographic facade above the shop band
@@ -1697,28 +1711,28 @@ function makeBlock(idx) {
       // ---- shopfront: a rolling shutter, or an open shop with a real recess and goods ----
       const sw = w - 0.7;
       const ry = sgn > 0 ? -Math.PI / 2 : Math.PI / 2;
-      if (Math.random() < 0.34) {
+      if (Math.random() < 0.15) {
         const drop = Math.random() < 0.42 ? rnd(1.1, 1.9) : 2.55;
         b.add('shutter', plane(sw, drop, 0.5), M(face - sgn * 0.06, 2.6 - drop / 2, zc, ry));
         b.add('metal', box(0.08, 0.13, sw, 0.6), M(face - sgn * 0.10, 2.6 - drop, zc));
         b.add('road', plane(sw, Math.max(0.2, 2.5 - drop), 0.5), M(face - sgn * 0.05, Math.max(0.2, 2.5 - drop) / 2 + 0.08, zc, ry));
         b.add('carton', box(0.42, 0.36, 0.36, 0.4), M(face - sgn * 0.45, PAVE + 0.18, zc + rnd(-sw / 3, sw / 3), rnd(-0.4, 0.4)));
       } else {
-        b.add('road', plane(sw, 2.6, 0.6), M(face - sgn * 0.44, 1.32, zc, ry));           // dim room behind
-        b.add('panel', plane(sw * 0.9, 0.5, 0.7), M(face - sgn * 0.43, 2.05, zc, ry));      // lit back wall strip
         for (const side of [-1, 1])
-          b.add('plaster', box(0.44, 2.6, 0.07, 1.2), M(face - sgn * 0.22, 1.32, zc + side * sw / 2));
-        b.add('panel', box(0.52, 0.10, sw, 0.8), M(face - sgn * 0.28, 2.34, zc));         // lintel
-        b.add('wood', box(0.5, 0.9, sw * 0.8, 0.6), M(face - sgn * 0.36, PAVE + 0.45, zc)); // counter
+          b.add('plaster', box(rec, 2.6, 0.07, 1.2), M(face + sgn * rec / 2, 1.32, zc + side * sw / 2));
+        b.add('panel', box(0.52, 0.10, sw, 0.8), M(face - sgn * 0.10, 2.36, zc));         // lintel trim
+        b.add('panel', plane(sw * 0.92, 0.34, 0.7), M(face + sgn * 0.30, 2.30, zc, ry));  // strip light under it
+        b.add('panel', plane(sw * 0.60, 0.26, 0.7), M(face + sgn * 0.62, 1.78, zc, ry));  // second lamp deeper in
+        b.add('wood', box(0.5, 0.9, sw * 0.8, 0.6), M(face + sgn * 0.30, PAVE + 0.45, zc)); // counter
         for (let sh2 = 0; sh2 < 3; sh2++) {                                               // shelves of stock
           const yy = 0.98 + sh2 * 0.5;
-          b.add('wood', box(0.4, 0.05, sw * 0.92, 0.6), M(face - sgn * 0.54, yy, zc));
-          for (let gi = 0; gi < 7; gi++) {
-            if (Math.random() < 0.12) continue;
+          b.add('wood', box(0.4, 0.05, sw * 0.92, 0.6), M(face + sgn * 0.72, yy, zc));
+          for (let gi = 0; gi < 9; gi++) {
+            if (Math.random() < 0.05) continue;
             const gm = Math.random();
-            b.add(gm < 0.30 ? 'carton' : (gm < 0.55 ? 'panel' : (gm < 0.75 ? 'wood' : 'sign')),
-              box(rnd(0.16, 0.26), rnd(0.14, 0.30), rnd(0.13, 0.24), 0.35),
-              M(face - sgn * 0.54, yy + 0.14, zc - sw * 0.4 + gi * (sw * 0.8 / 6), rnd(-0.22, 0.22)));
+            const sm = gm < 0.22 ? 'carton' : gm < 0.44 ? 'awning' : gm < 0.62 ? 'sign' : gm < 0.80 ? 'wood' : 'panel';
+            b.add(sm, box(rnd(0.18, 0.30), rnd(0.16, 0.32), rnd(0.15, 0.26), 0.45),
+              M(face + sgn * 0.72, yy + 0.16, zc - sw * 0.44 + gi * (sw * 0.88 / 8), rnd(-0.18, 0.18)));
           }
         }
         b.add('carton', box(0.4, 0.34, 0.34, 0.4), M(face - sgn * 0.75, PAVE + 0.17, zc + rnd(-sw / 3, sw / 3), rnd(-0.4, 0.4)));
@@ -1919,14 +1933,15 @@ function makeBlock(idx) {
     if (name === 'sign') bakeInto(geo, key1, 0.10, key2, 0.06, 0.96, { floorL: 0.9, neutral: true });
     else if (name === 'lamp') return;
     else if (name === 'road') bakeInto(geo, key1, 0.30, key2, 0.16, 0.74, { floorL: 0.64, jitter: 0.08 });
+    else if (name === 'panel') bakeInto(geo, key1, 0.34, key2, 0.18, 0.66, { floorL: 0.95, jitter: 0.02, neutral: true, tint: [1.0, 0.87, 0.64] });
     else if (name === 'asphalt' || name === 'paving') {
       // the sun is up and to the right, so the right-hand buildings drop their
       // shadow across the asphalt: bright warm kerb on one side, cool shade on the other
       bakeInto(geo, key1, 0.34, key2, 0.18, 0.70, {
-        floorL: 0.5, jitter: name === 'asphalt' ? 0.012 : 0.01,
-        groundShade: { x0: 2.6, x1: -3.4, min: 0.74 }
+        floorL: 0.44, jitter: name === 'asphalt' ? 0.012 : 0.01,
+        groundShade: { x0: -1.2, x1: 2.0, min: 0.56 }
       });
-    } else bakeInto(geo, key1, 0.34, key2, 0.18, 0.66, { floorL: 0.5, jitter: 0.035 });
+    } else bakeInto(geo, key1, 0.62, key2, 0.22, 0.34, { floorL: 0.34, jitter: 0.035, perBuilding: true });
   });
   const veh = placeVehicles(idx);
   if (veh) g.add(veh);
