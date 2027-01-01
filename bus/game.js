@@ -307,14 +307,16 @@ function box(w, h, d, tile = 1) {
   uv.needsUpdate = true;
   return g;
 }
-function plane(w, h, tile = 1, ru = 1, rv = 1) {
-  const g = new THREE.PlaneGeometry(w, h);
+function plane(w, h, tile = 1, ru = 1, rv = 1, sx = 1, sy = 1) {
+  const g = new THREE.PlaneGeometry(w, h, sx, sy);
   const uv = g.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w / tile) * ru, uv.getY(i) * (h / tile) * rv);
   return g;
 }
 // merge many geometries into one mesh per material
 // ---- one texture atlas for every street surface: one draw call per block instead of ~13
+// texture size on the street: how many times a tile repeats per metre-ish unit
+const UVK = { wood: 2.5, carton: 2.0, brick: 2.0, floor: 1.8, paving: 1.5, metal: 1.3, shutter: 1.3 };
 const ATLAS_CELLS = 4, ATLAS_SIZE = 2048;
 const ATLAS_IDX = {};
 const ATLAS_NAMES = ['paving', 'plaster', 'facade1', 'facade2', 'facade3',
@@ -384,8 +386,14 @@ function Batcher() {
     add(matName, geo, mtx) {
       if (mtx) geo.applyMatrix4(mtx);
       const ai = ATLAS_IDX[matName];
+      const k = UVK[matName] || 1;
+      if (k !== 1 && geo.attributes.uv) {
+        const uv0 = geo.attributes.uv;
+        for (let i = 0; i < uv0.count; i++) uv0.setXY(i, uv0.getX(i) * k, uv0.getY(i) * k);
+        uv0.needsUpdate = true;
+      }
       if (ai && streetAtlasTex && geo.attributes.uv) {
-        const uv = geo.attributes.uv, cell = 1 / ATLAS_CELLS, pad = 2 / ATLAS_SIZE;
+        const uv = geo.attributes.uv, cell = 1 / ATLAS_CELLS, pad = 8 / ATLAS_SIZE;
         for (let i = 0; i < uv.count; i++) {
           const u = uv.getX(i), v = uv.getY(i);
           uv.setXY(i, ai[0] * cell + pad + (u - Math.floor(u)) * (cell - 2 * pad),
@@ -655,6 +663,25 @@ function bakeInto(geo, key1, k1, key2, k2, amb, opts = {}) {
 // ---------------------------------------------------------------- the van interior
 let hang = null;
 const van = new THREE.Group();
+// soft elliptical shadow under the van (radial gradient, no hard edge)
+function makeBlobShadow() {
+  const S = 128, cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const x = cv.getContext('2d');
+  const g = x.createRadialGradient(S / 2, S / 2, S * 0.05, S / 2, S / 2, S * 0.5);
+  g.addColorStop(0, 'rgba(0,0,0,0.52)');
+  g.addColorStop(0.55, 'rgba(0,0,0,0.30)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g; x.fillRect(0, 0, S, S);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 5.6),
+    new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, color: 0x000000 }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(0, 0.018, 0.35);
+  m.renderOrder = 1;
+  return m;
+}
 scene.add(van);
 
 const CAB = {
@@ -1603,9 +1630,9 @@ function makeBlock(idx) {
     new V3(x, y, z), new Q().setFromEuler(new THREE.Euler(rx, ry, rz)), new V3(1, 1, 1));
 
   // road + pavements + kerbs
-  b.add('asphalt', plane(6.6, BLOCK, 2.6), M(0, 0.001, 0, 0, -Math.PI / 2));
+  b.add('asphalt', plane(6.6, BLOCK, 2.6, 1, 1, 8, 64), M(0, 0.001, 0, 0, -Math.PI / 2));
   for (const sgn of [-1, 1]) {
-    b.add('paving', plane(2.9, BLOCK, 1.2), M(sgn * 4.75, 0.152, 0, 0, -Math.PI / 2));
+    b.add('paving', plane(2.9, BLOCK, 1.2, 1, 1, 4, 40), M(sgn * 4.75, 0.152, 0, 0, -Math.PI / 2));
     b.add('paving', box(2.9, 0.16, BLOCK, 1.2), M(sgn * 4.75, 0.07, 0));
     // kerb made of separate stones: each one its own height and lean, a few cracked or sunk
     for (let kz = -BLOCK / 2; kz < BLOCK / 2 - 0.1; kz += 2.0) {
@@ -1896,7 +1923,7 @@ function makeBlock(idx) {
       // the sun is up and to the right, so the right-hand buildings drop their
       // shadow across the asphalt: bright warm kerb on one side, cool shade on the other
       bakeInto(geo, key1, 0.34, key2, 0.18, 0.70, {
-        floorL: 0.5, jitter: name === 'asphalt' ? 0.09 : 0.055,
+        floorL: 0.5, jitter: name === 'asphalt' ? 0.012 : 0.01,
         groundShade: { x0: 2.6, x1: -3.4, min: 0.74 }
       });
     } else bakeInto(geo, key1, 0.34, key2, 0.18, 0.66, { floorL: 0.5, jitter: 0.035 });
@@ -2975,7 +3002,7 @@ async function boot() {
   makeStreetAtlas();
   MATS.sign = new THREE.MeshBasicMaterial({ map: atlasTex, vertexColors: true });
   loadCabinModel();
-  buildCabin(); bump(15);
+  buildCabin(); bump(15); scene.add(makeBlobShadow());
   buildDriver();
   await loadProps();
   for (let i = 0; i < BLOCKS; i++) { const b = makeBlock(i); street.add(b); blocks.push(b); }
